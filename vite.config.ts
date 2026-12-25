@@ -7,7 +7,7 @@ import { brotliCompress } from 'zlib';
 import { promisify } from 'util';
 import pkg from './package.json';
 import { VARIANT_META } from './src/config/variant-meta';
-import { loadTaiwanData } from './api/taiwan/_sources';
+import { cacheTtlMs, loadTaiwanData } from './api/taiwan/_sources';
 import { loadTdx } from './api/taiwan/_tdx';
 
 const isE2E = process.env.VITE_E2E === '1';
@@ -597,7 +597,7 @@ function taiwanDataPlugin(): Plugin {
         });
         if (data.error) console.warn(`[taiwan-data] ${type}: ${data.error}`);
         res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', data.error ? 'no-store' : 'public, max-age=300');
+        res.setHeader('Cache-Control', data.error ? 'no-store' : `public, max-age=${cacheTtlMs(type) / 1000}`);
         res.end(JSON.stringify(data));
       });
     },

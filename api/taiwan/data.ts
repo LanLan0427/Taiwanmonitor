@@ -2,7 +2,7 @@
  * Taiwan Data API Proxy - Vercel Edge Function
  * Sources and parsing live in ./_sources so the Vite dev server serves the same data.
  */
-import { loadTaiwanData } from './_sources';
+import { cacheTtlMs, loadTaiwanData } from './_sources';
 
 export const config = { runtime: 'edge' };
 
@@ -17,7 +17,7 @@ export default async function handler(req: Request): Promise<Response> {
     return new Response(JSON.stringify(data), {
         headers: {
             'Content-Type': 'application/json',
-            'Cache-Control': data.error ? 'no-store' : 's-maxage=300, stale-while-revalidate=60',
+            'Cache-Control': data.error ? 'no-store' : `s-maxage=${cacheTtlMs(type) / 1000}, stale-while-revalidate=60`,
             'Access-Control-Allow-Origin': '*',
         },
     });

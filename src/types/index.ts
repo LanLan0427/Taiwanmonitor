@@ -553,6 +553,10 @@ export interface MapLayers {
   gpsJamming: boolean;
   // Overlay layers
   dayNight: boolean;
+  // Taiwan variant layers; other variants leave them unset
+  taiwanAlerts?: boolean;
+  taiwanRadar?: boolean;
+  taiwanCctv?: boolean;
 }
 
 export interface AIDataCenter {

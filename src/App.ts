@@ -92,7 +92,8 @@ export class App {
       mapLayers = { ...defaultLayers };
       panelSettings = { ...DEFAULT_PANELS };
     } else {
-      mapLayers = loadFromStorage<MapLayers>(STORAGE_KEYS.mapLayers, defaultLayers);
+      // Defaults first, so layers added since the last visit start in their default state
+      mapLayers = { ...defaultLayers, ...loadFromStorage<MapLayers>(STORAGE_KEYS.mapLayers, defaultLayers) };
       // Happy variant: force non-happy layers off even if localStorage has stale true values
       if (currentVariant === 'happy') {
         const unhappyLayers: (keyof MapLayers)[] = ['conflicts', 'bases', 'hotspots', 'nuclear', 'irradiators', 'sanctions', 'military', 'protests', 'pipelines', 'waterways', 'ais', 'flights', 'spaceports', 'minerals', 'natural', 'fires', 'outages', 'cyberThreats', 'weather', 'economic', 'cables', 'datacenters', 'ucdpEvents', 'displacement', 'climate', 'iranAttacks'];
@@ -589,6 +590,8 @@ export class App {
       // The TDX proxy caches per type, so these stay within its 5 requests/minute
       this.refreshScheduler.registerAll([
         { name: 'taiwanData', fn: () => this.dataLoader.loadTaiwanData(), intervalMs: 5 * 60 * 1000 },
+        { name: 'taiwanAlerts', fn: () => this.dataLoader.loadHazardAlerts(), intervalMs: 2 * 60 * 1000 },
+        { name: 'taiwanRadar', fn: () => this.dataLoader.loadRadar(), intervalMs: 5 * 60 * 1000, condition: () => !!this.state.mapLayers.taiwanRadar },
         { name: 'traVehicles', fn: () => this.dataLoader.loadTRAVehicles(), intervalMs: 2 * 60 * 1000, condition: () => this.state.mapLayers.flights },
         { name: 'taiwanHighway', fn: () => this.dataLoader.loadHighwayTraffic(), intervalMs: 2 * 60 * 1000 },
         { name: 'taiwanFlights', fn: () => this.dataLoader.loadTaiwanFlights(), intervalMs: 3 * 60 * 1000 },

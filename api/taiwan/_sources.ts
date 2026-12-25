@@ -6,6 +6,7 @@
  * Earthquakes need a CWA key and AQI needs a MOENV key.
  */
 import { RESERVOIR_STATIONS } from './_reservoir-stations';
+import { loadAlerts, loadCameras, loadRadar } from './_map-feeds';
 
 export interface TaiwanKeys {
     cwaKey?: string;
@@ -24,6 +25,16 @@ const MOENV_SHARED_KEY = 'e8dd42e6-9b8b-43f8-991e-b3dee723a52d';
 
 const TIMEOUT_MS = 10_000;
 const CACHE_TTL = 5 * 60 * 1000;
+/** Alerts and radar must be fresh; the camera list rarely changes. */
+const CACHE_TTL_BY_TYPE = new Map([
+    ['alerts', 60 * 1000],
+    ['radar', 2 * 60 * 1000],
+    ['cctv', 24 * 60 * 60 * 1000],
+]);
+
+export function cacheTtlMs(type: string): number {
+    return CACHE_TTL_BY_TYPE.get(type) ?? CACHE_TTL;
+}
 /** CWA refreshes tracks every 6h while a cyclone exists, then leaves the last file in place. */
 const TYPHOON_STALE_MS = 12 * 60 * 60 * 1000;
 
@@ -230,7 +241,7 @@ async function loadMoenv(dataset: string, sort: string, key: string): Promise<Js
 /** Never throws: failures come back as `{ error }` and are not cached. */
 export async function loadTaiwanData(type: string, keys: TaiwanKeys = {}): Promise<Json> {
     const cached = cache.get(type);
-    if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.data;
+    if (cached && Date.now() - cached.ts < cacheTtlMs(type)) return cached.data;
 
     const loaders = new Map<string, () => Promise<Json>>([
         ['power', loadPower],
@@ -242,6 +253,9 @@ export async function loadTaiwanData(type: string, keys: TaiwanKeys = {}): Promi
         ['earthquake', () => loadEarthquakes(keys.cwaKey)],
         ['aqi', () => loadMoenv('aqx_p_432', 'ImportDate', keys.moenvKey || MOENV_SHARED_KEY)],
         ['uv', loadUV],
+        ['alerts', () => loadAlerts()],
+        ['radar', loadRadar],
+        ['cctv', loadCameras],
     ]);
 
     try {

@@ -27,6 +27,7 @@ import type {
   CableHealthRecord,
 } from '@/types';
 import type { AQIStation, WRAReservoir } from '@/services/taiwan';
+import type { AlertPoint, AlertTown, FreewayCamera, RadarFrame } from '@/services/taiwan/map-feeds';
 import type { TDXVehicle } from '@/services/taiwan/tdx';
 import type { AirportDelayAlert } from '@/services/aviation';
 import type { DisplacementFlow } from '@/services/displacement';
@@ -287,6 +288,19 @@ export class MapContainer {
     if (this.useDeckGL) {
       this.deckGLMap?.setTRAVehicles(vehicles);
     }
+  }
+
+  // The mobile SVG map does not draw these layers
+  public setTaiwanAlerts(towns: AlertTown[], points: AlertPoint[]): void {
+    this.deckGLMap?.setTaiwanAlerts(towns, points);
+  }
+
+  public setTaiwanRadar(frame: RadarFrame | null): void {
+    this.deckGLMap?.setTaiwanRadar(frame);
+  }
+
+  public setTaiwanCameras(cameras: FreewayCamera[]): void {
+    this.deckGLMap?.setTaiwanCameras(cameras);
   }
 
   public setTaiwanAQI(stations: AQIStation[]): void {

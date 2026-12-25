@@ -35,6 +35,9 @@ const LAYER_KEYS: (keyof MapLayers)[] = [
   'tradeRoutes',
   'iranAttacks',
   'gpsJamming',
+  'taiwanAlerts',
+  'taiwanRadar',
+  'taiwanCctv',
 ];
 
 const TIME_RANGES: TimeRange[] = ['1h', '6h', '24h', '48h', '7d', 'all'];

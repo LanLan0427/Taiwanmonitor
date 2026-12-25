@@ -135,6 +135,8 @@ import { TaiwanEnvPanel } from '@/components/TaiwanEnvPanel';
 import { TaiwanTrainPanel } from '@/components/TaiwanTrainPanel';
 import { TaiwanWeatherPanel } from '@/components/TaiwanWeatherPanel';
 import { TaiwanFlightPanel } from '@/components/TaiwanFlightPanel';
+import { alertPoints, alertTowns, fetchFreewayCameras, fetchHazardAlerts, fetchRadarFrame, fetchTownShapes } from '@/services/taiwan/map-feeds';
+import { TaiwanAlertsPanel } from '@/components/TaiwanAlertsPanel';
 import { TaiwanHighwayPanel } from '@/components/TaiwanHighwayPanel';
 
 const PROTO_TO_CLIENT_LEVEL: Record<ProtoThreatLevel, ClientThreatLevel> = {
@@ -308,6 +310,9 @@ export class DataLoaderManager implements AppModule {
 
     if (SITE_VARIANT === 'taiwan') {
       tasks.push({ name: 'taiwanData', task: runGuarded('taiwanData', () => this.loadTaiwanData()) });
+      tasks.push({ name: 'taiwanAlerts', task: runGuarded('taiwanAlerts', () => this.loadHazardAlerts()) });
+      if (this.ctx.mapLayers.taiwanRadar) tasks.push({ name: 'taiwanRadar', task: runGuarded('taiwanRadar', () => this.loadRadar()) });
+      if (this.ctx.mapLayers.taiwanCctv) tasks.push({ name: 'taiwanCctv', task: runGuarded('taiwanCctv', () => this.loadFreewayCameras()) });
       const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
       tasks.push({ name: 'taiwanFlights', task: runGuarded('taiwanFlights', async () => { await delay(5000); return this.loadTaiwanFlights(); }) });
       tasks.push({ name: 'taiwanHighway', task: runGuarded('taiwanHighway', async () => { await delay(12000); return this.loadHighwayTraffic(); }) });
@@ -437,6 +442,15 @@ export class DataLoaderManager implements AppModule {
           break;
         case 'kindness':
           this.loadKindnessData();
+          break;
+        case 'taiwanAlerts':
+          await this.loadHazardAlerts();
+          break;
+        case 'taiwanRadar':
+          await this.loadRadar();
+          break;
+        case 'taiwanCctv':
+          await this.loadFreewayCameras();
           break;
         case 'iranAttacks':
           await this.loadIranEvents();
@@ -1311,6 +1325,32 @@ export class DataLoaderManager implements AppModule {
       console.warn('[Taiwan] Flight data failed:', e);
       flightPanel?.updateFlights([]);
     }
+  }
+
+  async loadHazardAlerts(): Promise<void> {
+    const alerts = await fetchHazardAlerts();
+    (this.ctx.panels['taiwan-alerts'] as TaiwanAlertsPanel | undefined)?.updateAlerts(alerts);
+    const active = alerts ?? [];
+    const towns = await fetchTownShapes()
+      .then(shapes => alertTowns(active, shapes))
+      .catch(e => {
+        console.warn('[Taiwan] Township shapes failed:', e);
+        return [];
+      });
+    this.ctx.map?.setTaiwanAlerts(towns, alertPoints(active));
+    this.ctx.map?.setLayerReady('taiwanAlerts', active.length > 0);
+  }
+
+  async loadRadar(): Promise<void> {
+    const frame = await fetchRadarFrame();
+    this.ctx.map?.setTaiwanRadar(frame);
+    this.ctx.map?.setLayerReady('taiwanRadar', frame !== null);
+  }
+
+  async loadFreewayCameras(): Promise<void> {
+    const cameras = await fetchFreewayCameras();
+    this.ctx.map?.setTaiwanCameras(cameras ?? []);
+    this.ctx.map?.setLayerReady('taiwanCctv', cameras !== null);
   }
 
   async loadHighwayTraffic(): Promise<void> {

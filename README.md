@@ -21,6 +21,15 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 | **36 小時天氣預報** | 中央氣象署 (CWA) | 各縣市天氣現象、最高／最低氣溫、降雨機率、舒適度 |
 | **颱風警報** | 中央氣象署 (CWA) | 颱風名稱、等級、位置、氣壓、風速，無颱風時提示 |
 
+### 🚨 災害示警
+
+| 功能 | 資料來源 | 說明 |
+|------|----------|------|
+| **災害示警** | 國家災害防救科技中心 (NCDR) | 豪雨、強風、低溫、水庫放流、道路封閉等生效中示警，面板列表並標示影響鄉鎮 |
+| **雷達回波** | 中央氣象署 (CWA) | 全台整合雷達回波圖，直接疊在地圖上 |
+
+> 示警僅供參考，請以各發布單位的公告為準。
+
 ### 🌿 環境監測
 
 | 功能 | 資料來源 | 說明 |
@@ -48,6 +57,9 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 |------|----------|------|
 | **機場航班** | 交通部 TDX 平台 | 桃園、松山、高雄機場即時到離站航班，支援機場與到離站篩選 |
 | **國道路況** | 交通部 TDX 平台 | 高速公路即時車流速度、旅行時間與壅塞等級 |
+| **國道攝影機** | 交通部高速公路局「交通資料庫」 | 地圖圖層（預設關閉），點選才載入單支即時影像，45 秒後自動暫停 |
+
+雷達回波、示警範圍和攝影機圖層只在桌面版地圖顯示；手機版仍可看示警面板。
 
 ---
 
@@ -62,7 +74,7 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 - **前端**：TypeScript + Vite + MapLibre GL JS + deck.gl
 - **後端 API 代理**：Vercel Edge Functions（`api/taiwan/data.ts`）代理台灣政府開放資料 API，解決 CORS 問題並加入快取
 - **資料服務層**：`src/services/taiwan/` — 各資料來源的 fetch、parse 與 Circuit Breaker 機制
-- **UI 面板**：`src/components/Taiwan*.ts` — 六個台灣專屬面板元件
+- **UI 面板**：`src/components/Taiwan*.ts` — 七個台灣專屬面板元件
 - **交通圖層**：`src/components/layers/TDXTrafficLayer.ts` — 台鐵車站與列車地圖圖層
 - **在地化**：`src/locales/zh-TW.json` — 繁體中文語系檔
 
@@ -74,6 +86,8 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 | [環境部開放資料平台](https://data.moenv.gov.tw/) | AQI 空氣品質 | Circuit Breaker + 5–30 分鐘快取 |
 | [台灣電力公司](https://www.taipower.com.tw/) | 供電資訊 | Circuit Breaker + 5 分鐘快取 |
 | [水利署](https://fhy.wra.gov.tw/) | 水庫水情 | Circuit Breaker + 10 分鐘快取 |
+| [NCDR 民生示警公開資料平台](https://alerts.ncdr.nat.gov.tw/) | 災害示警 | 伺服器端 1 分鐘快取 |
+| [高速公路局交通資料庫](https://tisvcloud.freeway.gov.tw/) | 國道攝影機清單 | 伺服器端 24 小時快取，須標示資料來源 |
 | [交通部 TDX 平台](https://tdx.transportdata.tw/) | 台鐵即時動態、車站資訊、機場航班、國道路況 | 依 TDX 授權規範 |
 
 ---
@@ -106,7 +120,7 @@ npm run dev
 
 ### 環境變數
 
-台電供電、水庫水情、天氣觀測、天氣預報、紫外線和颱風動態使用官方免金鑰來源，不必設定。其他資料請在 `.env` 填入：
+台電供電、水庫水情、天氣觀測、天氣預報、紫外線、颱風動態、災害示警、雷達回波和國道攝影機使用官方免金鑰來源，不必設定。其他資料請在 `.env` 填入：
 
 | 變數名稱 | 用途 | 申請連結 |
 |----------|------|----------|
@@ -130,6 +144,7 @@ Taiwanmonitor/
 │   └── tdx.ts            #   TDX 平台代理
 ├── src/
 │   ├── components/
+│   │   ├── TaiwanAlertsPanel.ts     # 災害示警面板
 │   │   ├── TaiwanWeatherPanel.ts    # 天氣觀測/預報/颱風面板
 │   │   ├── TaiwanEnvPanel.ts        # 空品/水庫/紫外線面板
 │   │   ├── TaiwanPowerEqPanel.ts    # 供電/地震面板
@@ -157,6 +172,9 @@ Taiwanmonitor/
 - **[環境部](https://www.moenv.gov.tw/)** — 空氣品質資料
 - **[台灣電力公司](https://www.taipower.com.tw/)** — 供電資訊
 - **[水利署](https://www.wra.gov.tw/)** — 水庫水情資料
+- **[國家災害防救科技中心](https://www.ncdr.nat.gov.tw/)** — 災害示警
+- **[交通部高速公路局「交通資料庫」](https://tisvcloud.freeway.gov.tw/)** — 國道攝影機
+- **[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)**（MIT）— 鄉鎮界線，源自內政部開放資料
 - **[交通部 TDX 平台](https://tdx.transportdata.tw/)** — 台鐵即時動態、機場航班、國道路況
 
 ---

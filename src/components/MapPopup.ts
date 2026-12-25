@@ -14,8 +14,11 @@ import { fetchHotspotContext, formatArticleDate, extractDomain, type GdeltArticl
 import { getNaturalEventIcon } from '@/services/eonet';
 import { getHotspotEscalation, getEscalationChange24h } from '@/services/hotspot-escalation';
 import { getCableHealthRecord } from '@/services/cable-health';
+import type { AlertPlace, FreewayCamera } from '@/services/taiwan/map-feeds';
+import { renderAlert } from './TaiwanAlertsPanel';
+import { mountCctvPlayer } from './cctv-player';
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'protest' | 'protestCluster' | 'flight' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'techActivity' | 'geoActivity' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'traVehicle';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'protest' | 'protestCluster' | 'flight' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'techActivity' | 'geoActivity' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'traVehicle' | 'taiwanAlert' | 'taiwanCctv';
 
 interface TechEventPopupData {
   id: string;
@@ -145,7 +148,7 @@ interface DatacenterClusterData {
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | TechHubActivity | GeoHubActivity | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | TDXVehicle;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | TechHubActivity | GeoHubActivity | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | TDXVehicle | AlertPlace | FreewayCamera;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
@@ -157,6 +160,7 @@ export class MapPopup {
   private onClose?: () => void;
   private cableAdvisories: CableAdvisory[] = [];
   private repairShips: RepairShip[] = [];
+  private stopCctv: (() => void) | null = null;
   private isMobileSheet = false;
   private sheetTouchStartY: number | null = null;
   private sheetCurrentOffset = 0;
@@ -192,6 +196,11 @@ export class MapPopup {
 
     // Append to body to avoid container overflow clipping
     document.body.appendChild(this.popup);
+
+    const player = this.popup.querySelector<HTMLElement>('.cctv-player');
+    if (player && data.type === 'taiwanCctv') {
+      this.stopCctv = mountCctvPlayer(player, (data.data as FreewayCamera).url);
+    }
 
     // Close button handler
     this.popup.querySelector('.popup-close')?.addEventListener('click', () => this.hide());
@@ -338,6 +347,8 @@ export class MapPopup {
   };
 
   public hide(): void {
+    this.stopCctv?.();
+    this.stopCctv = null;
     if (this.outsideListenerTimeoutId !== null) {
       window.clearTimeout(this.outsideListenerTimeoutId);
       this.outsideListenerTimeoutId = null;
@@ -457,6 +468,10 @@ export class MapPopup {
         return this.renderIranEventPopup(data.data as IranEventPopupData);
       case 'gpsJamming':
         return this.renderGpsJammingPopup(data.data as GpsJammingPopupData);
+      case 'taiwanAlert':
+        return this.renderTaiwanAlertPopup(data.data as AlertPlace);
+      case 'taiwanCctv':
+        return this.renderTaiwanCctvPopup(data.data as FreewayCamera);
       case 'traVehicle':
         return this.renderTRAVehiclePopup(data.data as TDXVehicle);
       default:
@@ -2678,6 +2693,33 @@ export class MapPopup {
             <span class="stat-value" style="font-size:10px">${escapeHtml(data.h3)}</span>
           </div>
         </div>
+      </div>
+    `;
+  }
+
+  private renderTaiwanAlertPopup(place: AlertPlace): string {
+    return `
+      <div class="popup-header">
+        <span class="popup-title">🚨 ${escapeHtml(place.name)}</span>
+        <button class="popup-close">×</button>
+      </div>
+      <div class="popup-body">
+        ${place.alerts.map(renderAlert).join('')}
+        <div style="font-size:10px;color:var(--text-dim);">資料來源：國家災害防救科技中心 NCDR</div>
+      </div>
+    `;
+  }
+
+  private renderTaiwanCctvPopup(camera: FreewayCamera): string {
+    return `
+      <div class="popup-header">
+        <span class="popup-title">📹 ${escapeHtml(camera.road)} ${escapeHtml(camera.direction)} ${escapeHtml(camera.mile)}</span>
+        <button class="popup-close">×</button>
+      </div>
+      <div class="popup-body">
+        <div class="cctv-player" style="position:relative;aspect-ratio:4/3;background:#000;"></div>
+        <div style="font-size:12px;margin-top:6px;">${escapeHtml(camera.section)}</div>
+        <div style="font-size:10px;color:var(--text-dim);margin-top:4px;">資料來源：交通部高速公路局「交通資料庫」</div>
       </div>
     `;
   }

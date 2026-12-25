@@ -566,6 +566,7 @@ const HAPPY_MOBILE_MAP_LAYERS: MapLayers = {
 // ============================================
 const TAIWAN_PANELS: Record<string, PanelConfig> = {
   map: { name: '台灣地圖', enabled: true, priority: 1 },
+  'taiwan-alerts': { name: '災害示警', enabled: true, priority: 1 },
   'taiwan-weather': { name: '天氣 / 颱風', enabled: true, priority: 1 },
   'taiwan-power-eq': { name: '供電 / 地震', enabled: true, priority: 1 },
   'taiwan-env': { name: '空品 / 水情', enabled: true, priority: 1 },
@@ -575,6 +576,9 @@ const TAIWAN_PANELS: Record<string, PanelConfig> = {
 };
 
 const TAIWAN_MAP_LAYERS: MapLayers = {
+  taiwanAlerts: true,
+  taiwanRadar: true,
+  taiwanCctv: false,
   iranAttacks: false,
   gpsJamming: false,
   conflicts: false,
@@ -622,6 +626,9 @@ const TAIWAN_MAP_LAYERS: MapLayers = {
 };
 
 const TAIWAN_MOBILE_MAP_LAYERS: MapLayers = {
+  taiwanAlerts: true,
+  taiwanRadar: true,
+  taiwanCctv: false,
   iranAttacks: false,
   gpsJamming: false,
   conflicts: false,
@@ -792,7 +799,7 @@ export const PANEL_CATEGORY_MAP: Record<string, { labelKey: string; panelKeys: s
   // Taiwan variant
   taiwanCore: {
     labelKey: 'header.panelCatCore',
-    panelKeys: ['map', 'taiwan-weather', 'taiwan-power-eq', 'taiwan-env', 'taiwan-train', 'taiwan-flight', 'taiwan-highway'],
+    panelKeys: ['map', 'taiwan-alerts', 'taiwan-weather', 'taiwan-power-eq', 'taiwan-env', 'taiwan-train', 'taiwan-flight', 'taiwan-highway'],
     variants: ['taiwan'],
   },
 };

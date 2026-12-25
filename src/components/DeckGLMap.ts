@@ -4,8 +4,8 @@
  * Mobile devices gracefully degrade to the D3/SVG-based Map component
  */
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import type { Layer, LayersList, PickingInfo } from '@deck.gl/core';
-import { GeoJsonLayer, ScatterplotLayer, PathLayer, IconLayer, TextLayer, PolygonLayer } from '@deck.gl/layers';
+import { COORDINATE_SYSTEM, type Layer, type LayersList, type PickingInfo } from '@deck.gl/core';
+import { BitmapLayer, GeoJsonLayer, ScatterplotLayer, PathLayer, IconLayer, TextLayer, PolygonLayer } from '@deck.gl/layers';
 import maplibregl from 'maplibre-gl';
 import Supercluster from 'supercluster';
 import type {
@@ -97,6 +97,7 @@ import type { SpeciesRecovery } from '@/services/conservation-data';
 import { getCountriesGeoJson, getCountryAtCoordinates, getCountryBbox } from '@/services/country-geometry';
 import type { FeatureCollection, Geometry } from 'geojson';
 import { createTDXTrafficLayer } from './layers/TDXTrafficLayer';
+import { ALERT_LEVELS, type AlertPlace, type AlertPoint, type AlertTown, type FreewayCamera, type RadarFrame } from '@/services/taiwan/map-feeds';
 import type { TDXVehicle } from '@/services/taiwan/tdx';
 
 export type TimeRange = '1h' | '6h' | '24h' | '48h' | '7d' | 'all';
@@ -296,6 +297,10 @@ export class DeckGLMap {
   private traVehicles: TDXVehicle[] = [];
   private aqiStations: AQIStation[] = [];
   private reservoirs: WRAReservoir[] = [];
+  private alertTowns: AlertTown[] = [];
+  private alertPoints: AlertPoint[] = [];
+  private radarFrame: RadarFrame | null = null;
+  private freewayCameras: FreewayCamera[] = [];
   private militaryFlightClusters: MilitaryFlightCluster[] = [];
   private militaryVessels: MilitaryVessel[] = [];
   private militaryVesselClusters: MilitaryVesselCluster[] = [];
@@ -1012,6 +1017,9 @@ export class DeckGLMap {
     COLORS = getOverlayColors();
     const layers: (Layer | null | false)[] = [];
     const { layers: mapLayers } = this.state;
+    // Area layers go first so point layers stay visible and clickable above them
+    if (mapLayers.taiwanRadar && this.radarFrame) layers.push(this.createTaiwanRadarLayer(this.radarFrame));
+    if (mapLayers.taiwanAlerts && this.alertTowns.length > 0) layers.push(this.createTaiwanAlertTownsLayer());
     const filteredEarthquakes = mapLayers.natural ? this.filterByTime(this.earthquakes, (eq) => eq.occurredAt) : [];
     const filteredNaturalEvents = mapLayers.natural && SITE_VARIANT !== 'taiwan' ? this.filterByTime(this.naturalEvents, (event) => event.date) : [];
     const filteredWeatherAlerts = mapLayers.weather ? this.filterByTime(this.weatherAlerts, (alert) => alert.onset) : [];
@@ -1322,6 +1330,12 @@ export class DeckGLMap {
       if (mapLayers.waterways && this.reservoirs.length > 0) {
         layers.push(this.createTaiwanReservoirsLayer());
       }
+      if (mapLayers.taiwanCctv && this.freewayCameras.length > 0) {
+        layers.push(this.createTaiwanCamerasLayer());
+      }
+      if (mapLayers.taiwanAlerts && this.alertPoints.length > 0) {
+        layers.push(this.createTaiwanAlertPointsLayer());
+      }
     }
 
     const result = layers.filter(Boolean) as LayersList;
@@ -1423,6 +1437,60 @@ export class DeckGLMap {
   }
 
   // --- Taiwan Custom Layers ---
+  private createTaiwanRadarLayer(frame: RadarFrame) {
+    return new BitmapLayer({
+      id: 'taiwan-radar-layer',
+      image: frame.image,
+      bounds: frame.bounds,
+      // The image is a plain longitude/latitude grid, not Web Mercator
+      _imageCoordinateSystem: COORDINATE_SYSTEM.LNGLAT,
+      opacity: 0.35,
+      pickable: false,
+    });
+  }
+
+  private createTaiwanAlertTownsLayer() {
+    return new GeoJsonLayer<AlertPlace>({
+      id: 'taiwan-alert-towns-layer',
+      data: this.alertTowns,
+      filled: true,
+      stroked: true,
+      getFillColor: f => [...ALERT_LEVELS[f.properties.level].rgb, 55],
+      getLineColor: f => [...ALERT_LEVELS[f.properties.level].rgb, 140],
+      lineWidthMinPixels: 0.5,
+      pickable: true,
+    });
+  }
+
+  private createTaiwanAlertPointsLayer() {
+    return new ScatterplotLayer<AlertPoint>({
+      id: 'taiwan-alert-points-layer',
+      data: this.alertPoints,
+      getPosition: d => d.position,
+      getFillColor: d => [...ALERT_LEVELS[d.level].rgb, 230],
+      getLineColor: [255, 255, 255, 230],
+      stroked: true,
+      lineWidthMinPixels: 1.5,
+      getRadius: 2500,
+      radiusMinPixels: 6,
+      radiusMaxPixels: 12,
+      pickable: true,
+    });
+  }
+
+  private createTaiwanCamerasLayer() {
+    return new ScatterplotLayer<FreewayCamera>({
+      id: 'taiwan-cctv-layer',
+      data: this.freewayCameras,
+      getPosition: d => [d.lon, d.lat],
+      getFillColor: [45, 212, 191, 220],
+      getRadius: 150,
+      radiusMinPixels: 2.5,
+      radiusMaxPixels: 9,
+      pickable: true,
+    });
+  }
+
   private createTaiwanAQILayer() {
     return new ScatterplotLayer<AQIStation>({
       id: 'taiwan-aqi-layer',
@@ -2938,6 +3006,14 @@ export class DeckGLMap {
           </div>`,
         };
       }
+      case 'taiwan-alert-towns-layer':
+      case 'taiwan-alert-points-layer': {
+        const place = (obj.properties ?? obj) as AlertPlace;
+        const names = [...new Set(place.alerts.map(a => a.headline))];
+        return { html: `<div class="deckgl-tooltip"><strong>🚨 ${text(place.name)}</strong><br/>${names.map(text).join('<br/>')}</div>` };
+      }
+      case 'taiwan-cctv-layer':
+        return { html: `<div class="deckgl-tooltip"><strong>📹 ${text(obj.road)} ${text(obj.direction)}</strong><br/>${text(obj.mile)} · ${text(obj.section)}</div>` };
       case 'taiwan-tra-layer': {
         const delayLabel = obj.delay > 0 ? `⚠️ 誤點 ${obj.delay} 分` : '✅ 準點';
         const statusLabel = obj.status === 0 ? '進站中' : obj.status === 1 ? '停靠中' : '已出發';
@@ -3156,6 +3232,9 @@ export class DeckGLMap {
       'cable-advisories-layer': 'cable-advisory',
       'repair-ships-layer': 'repair-ship',
       'taiwan-tra-layer': 'traVehicle',
+      'taiwan-alert-towns-layer': 'taiwanAlert',
+      'taiwan-alert-points-layer': 'taiwanAlert',
+      'taiwan-cctv-layer': 'taiwanCctv',
     };
 
     const popupType = layerToPopupType[layerId];
@@ -3169,6 +3248,8 @@ export class DeckGLMap {
       const fullConflict = CONFLICT_ZONES.find(c => c.id === conflictId);
       if (fullConflict) data = fullConflict;
     }
+
+    if (layerId === 'taiwan-alert-towns-layer') data = info.object.properties;
 
     // Enrich iran events with related events from same location
     if (popupType === 'iranEvent' && data.locationName) {
@@ -3329,6 +3410,9 @@ export class DeckGLMap {
           ]
           : SITE_VARIANT === 'taiwan'
             ? [
+              { key: 'taiwanAlerts', label: '災害示警', icon: '&#128680;' },
+              { key: 'taiwanRadar', label: '雷達回波', icon: '&#127783;' },
+              { key: 'taiwanCctv', label: '國道攝影機', icon: '&#128249;' },
               { key: 'flights', label: '台鐵列車', icon: '&#128642;' },
               { key: 'natural', label: '台灣地震', icon: '&#127755;' },
               { key: 'weather', label: '空氣品質 AQI', icon: '&#127777;' },
@@ -4034,6 +4118,27 @@ export class DeckGLMap {
 
   public setTRAVehicles(vehicles: TDXVehicle[]): void {
     this.traVehicles = vehicles;
+    this.debouncedRebuildLayers();
+  }
+
+  public setTaiwanAlerts(towns: AlertTown[], points: AlertPoint[]): void {
+    this.alertTowns = towns;
+    this.alertPoints = points;
+    this.debouncedRebuildLayers();
+  }
+
+  public setTaiwanRadar(frame: RadarFrame | null): void {
+    this.radarFrame = frame;
+    const label = this.container.querySelector('.layer-toggle[data-layer="taiwanRadar"] .toggle-label');
+    if (label) {
+      const time = frame && new Date(frame.time).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
+      label.textContent = time ? `雷達回波 ${time}` : '雷達回波（無資料）';
+    }
+    this.debouncedRebuildLayers();
+  }
+
+  public setTaiwanCameras(cameras: FreewayCamera[]): void {
+    this.freewayCameras = cameras;
     this.debouncedRebuildLayers();
   }
 

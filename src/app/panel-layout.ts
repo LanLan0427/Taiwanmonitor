@@ -54,6 +54,7 @@ import { TaiwanEnvPanel } from '@/components/TaiwanEnvPanel';
 import { TaiwanTrainPanel } from '@/components/TaiwanTrainPanel';
 import { TaiwanWeatherPanel } from '@/components/TaiwanWeatherPanel';
 import { TaiwanFlightPanel } from '@/components/TaiwanFlightPanel';
+import { TaiwanAlertsPanel } from '@/components/TaiwanAlertsPanel';
 import { TaiwanHighwayPanel } from '@/components/TaiwanHighwayPanel';
 import { focusInvestmentOnMap } from '@/services/investments-focus';
 import { debounce, saveToStorage } from '@/utils';
@@ -645,6 +646,8 @@ export class PanelLayoutManager implements AppModule {
 
     // Taiwan variant - Taiwan-specific data panels
     if (SITE_VARIANT === 'taiwan') {
+      this.ctx.panels['taiwan-alerts'] = new TaiwanAlertsPanel();
+
       const weatherPanel = new TaiwanWeatherPanel();
       this.ctx.panels['taiwan-weather'] = weatherPanel;
 
