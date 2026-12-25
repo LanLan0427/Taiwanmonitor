@@ -13,7 +13,7 @@ type EqFilter = 'all' | 'm4' | 'm5';
 export class TaiwanPowerEqPanel extends Panel {
   private powerData: TaipowerSupply | null = null;
   private earthquakes: TaiwanEarthquake[] = [];
-  private outages: TaipowerOutage[] = [];
+  private outages: TaipowerOutage[] | null = null;
   private outageLoaded = false;
   private activeTab: SubTab = 'power';
   private powerView: PowerView = 'type';
@@ -53,7 +53,7 @@ export class TaiwanPowerEqPanel extends Panel {
     this.render();
   }
 
-  public updateOutages(data: TaipowerOutage[]): void {
+  public updateOutages(data: TaipowerOutage[] | null): void {
     this.outages = data;
     this.outageLoaded = true;
     this.lastUpdate = new Date();
@@ -166,7 +166,7 @@ export class TaiwanPowerEqPanel extends Panel {
   }
 
   private renderEarthquakes(): string {
-    if (this.earthquakes.length === 0) return '<div class="economic-empty">暫無地震報告</div>';
+    if (this.earthquakes.length === 0) return '<div class="economic-empty">目前無法取得地震資料</div>';
     const minMag = this.eqFilter === 'm5' ? 5 : this.eqFilter === 'm4' ? 4 : 0;
     const filtered = this.earthquakes.filter(eq => eq.magnitude >= minMag);
     return `
@@ -198,6 +198,7 @@ export class TaiwanPowerEqPanel extends Panel {
 
   private renderOutages(): string {
     if (!this.outageLoaded) return '<div class="economic-empty">停電資訊載入中...</div>';
+    if (!this.outages) return '<div class="economic-empty">目前無法取得停電資料，請洽台電 1911</div>';
     if (this.outages.length === 0) return '<div class="economic-empty">🎉 目前全台無停電通報</div>';
 
     const totalHouseholds = this.outages.reduce((s, o) => s + o.affectedHouseholds, 0);

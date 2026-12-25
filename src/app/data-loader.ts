@@ -1268,7 +1268,7 @@ export class DataLoaderManager implements AppModule {
         try {
           const typhoon = await fetchCWATyphoon();
           weatherPanel?.updateTyphoon(typhoon);
-          console.log('[Taiwan] Typhoon data loaded:', typhoon.active ? typhoon.name : 'no active typhoon');
+          console.log('[Taiwan] Typhoon data loaded:', typhoon ? (typhoon.active ? typhoon.name : 'no active typhoon') : 'unavailable');
         } catch (e) {
           console.warn('[Taiwan] Typhoon data failed:', e);
         }
@@ -1277,8 +1277,8 @@ export class DataLoaderManager implements AppModule {
       (async () => {
         try {
           const uv = await fetchMOENVUV();
+          envPanel?.updateUV?.(uv);
           if (uv.length > 0) {
-            envPanel?.updateUV?.(uv);
             console.log('[Taiwan] UV data loaded:', uv.length, 'stations');
           }
         } catch (e) {
@@ -1290,10 +1290,10 @@ export class DataLoaderManager implements AppModule {
         try {
           const outages = await fetchTaipowerOutage();
           powerEqPanel?.updateOutages(outages);
-          console.log('[Taiwan] Outage data loaded:', outages.length, 'events');
+          console.log('[Taiwan] Outage data loaded:', outages ? outages.length : 'unavailable');
         } catch (e) {
           console.warn('[Taiwan] Outage data failed:', e);
-          powerEqPanel?.updateOutages([]);
+          powerEqPanel?.updateOutages(null);
         }
       })(),
     ];

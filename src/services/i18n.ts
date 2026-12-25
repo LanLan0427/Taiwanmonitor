@@ -18,6 +18,10 @@ const localeModules = import.meta.glob<TranslationDictionary>(
   { import: 'default' },
 );
 
+// Taiwan variant has its own key: i18next caches its 'en' fallback under the shared one,
+// which is indistinguishable from the user having chosen English.
+const LANGUAGE_STORAGE_KEY = SITE_VARIANT === 'taiwan' ? 'taiwanmonitor-lang' : 'i18nextLng';
+
 const RTL_LANGUAGES = new Set(['ar']);
 
 function normalizeLanguage(lng: string): SupportedLanguage {
@@ -77,6 +81,12 @@ export async function initI18n(): Promise<void> {
 
   loadedLanguages.add('en');
 
+  // Read before init, because init writes the detected language back to storage.
+  let hasStoredLanguage = false;
+  try {
+    hasStoredLanguage = localStorage.getItem(LANGUAGE_STORAGE_KEY) !== null;
+  } catch { /* storage blocked: use the default */ }
+
   await i18next
     .use(LanguageDetector)
     .init({
@@ -93,12 +103,12 @@ export async function initI18n(): Promise<void> {
       detection: {
         order: SITE_VARIANT === 'taiwan' ? ['localStorage'] : ['localStorage', 'navigator'],
         caches: ['localStorage'],
-        ...(SITE_VARIANT === 'taiwan' ? { lookupLocalStorage: 'i18nextLng' } : {}),
+        lookupLocalStorage: LANGUAGE_STORAGE_KEY,
       },
     });
 
   // For Taiwan variant, default to zh-TW if no user preference is stored
-  const defaultLang = SITE_VARIANT === 'taiwan' && !localStorage.getItem('i18nextLng') ? 'zh-TW' : (i18next.language || 'en');
+  const defaultLang = SITE_VARIANT === 'taiwan' && !hasStoredLanguage ? 'zh-TW' : (i18next.language || 'en');
   const detectedLanguage = await ensureLanguageLoaded(defaultLang);
   if (detectedLanguage !== i18next.language) {
     await i18next.changeLanguage(detectedLanguage);

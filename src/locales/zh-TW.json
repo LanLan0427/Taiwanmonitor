@@ -819,7 +819,13 @@
         "elevated": "升高",
         "monitoring": "監控中",
         "base": "基地",
-        "nuclear": "核設施"
+        "nuclear": "核設施",
+        "reservoir": "水庫",
+        "train": "台鐵列車",
+        "earthquake": "地震",
+        "aqiGood": "空品良好",
+        "aqiModerate": "空品普通",
+        "aqiUnhealthy": "空品不良"
       },
       "layerGuide": "圖層指南",
       "layersTitle": "圖層",

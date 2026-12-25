@@ -1449,30 +1449,10 @@ export class DeckGLMap {
   }
 
   private createTaiwanReservoirsLayer() {
-    const RESERVOIR_COORDS: Record<string, [number, number]> = {
-      '石門水庫': [121.24, 24.81],
-      '翡翠水庫': [121.57, 24.90],
-      '寶山第二水庫': [121.04, 24.72],
-      '明德水庫': [120.90, 24.58],
-      '鯉魚潭水庫': [120.78, 24.33],
-      '德基水庫': [121.16, 24.25],
-      '日月潭水庫': [120.92, 23.86],
-      '霧社水庫': [121.13, 24.01],
-      '湖山水庫': [120.62, 23.68],
-      '仁義潭水庫': [120.53, 23.46],
-      '曾文水庫': [120.51, 23.24],
-      '烏山頭水庫': [120.37, 23.20],
-      '南化水庫': [120.48, 23.08],
-      '阿公店水庫': [120.35, 22.80],
-      '牡丹水庫': [120.78, 22.12],
-    };
-
     return new ScatterplotLayer<WRAReservoir>({
       id: 'taiwan-reservoirs-layer',
-      data: this.reservoirs,
-      getPosition: d => {
-        return RESERVOIR_COORDS[d.name] || [120.9, 23.7];
-      },
+      data: this.reservoirs.filter(d => d.lon !== null && d.lat !== null),
+      getPosition: d => [d.lon ?? 0, d.lat ?? 0],
       getFillColor: [0, 150, 255, 200],
       getRadius: 5000,
       radiusMinPixels: 5,
@@ -3637,6 +3617,16 @@ export class DeckGLMap {
             { shape: shapes.square('rgb(34, 180, 100)'), label: 'Happy Country' },
             { shape: shapes.circle('rgb(74, 222, 128)'), label: 'Species Recovery Zone' },
             { shape: shapes.circle('rgb(255, 200, 50)'), label: 'Renewable Installation' },
+          ]
+          : SITE_VARIANT === 'taiwan'
+          ? [
+            // Colours match the reservoir, TRA, earthquake and AQI layers
+            { shape: shapes.circle('rgb(0, 150, 255)'), label: t('components.deckgl.legend.reservoir') },
+            { shape: shapes.circle('rgb(168, 85, 247)'), label: t('components.deckgl.legend.train') },
+            { shape: shapes.circle(`rgb(${COLORS.earthquake.slice(0, 3).join(', ')})`), label: t('components.deckgl.legend.earthquake') },
+            { shape: shapes.circle('rgb(0, 228, 0)'), label: t('components.deckgl.legend.aqiGood') },
+            { shape: shapes.circle('rgb(255, 255, 0)'), label: t('components.deckgl.legend.aqiModerate') },
+            { shape: shapes.circle('rgb(255, 126, 0)'), label: t('components.deckgl.legend.aqiUnhealthy') },
           ]
           : [
             { shape: shapes.circle('rgb(255, 68, 68)'), label: t('components.deckgl.legend.highAlert') },

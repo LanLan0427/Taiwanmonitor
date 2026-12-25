@@ -13,7 +13,7 @@ export function createTDXTrafficLayer(data: TDXVehicle[], visible: boolean) {
         getRadius: 4000,
         radiusMinPixels: 8,
         radiusMaxPixels: 18,
-        getFillColor: d => d.delay > 5 ? [239, 68, 68, 220] : [59, 130, 246, 220],
+        getFillColor: d => d.delay > 5 ? [239, 68, 68, 220] : [168, 85, 247, 220],
         getLineColor: [255, 255, 255, 255],
         lineWidthMinPixels: 1.5,
         updateTriggers: {

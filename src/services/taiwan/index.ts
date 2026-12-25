@@ -3,6 +3,7 @@
  * Fetches earthquake, power supply, and air quality data for Taiwan Monitor
  */
 
+import { formatWindDirection } from './wind';
 import { createCircuitBreaker } from '@/utils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -62,6 +63,8 @@ export interface WRAReservoir {
     percentage: number; // %
     time: string;
     status: number;
+    lat: number | null;
+    lon: number | null;
 }
 
 // ─── Circuit Breakers ─────────────────────────────────────────────────────────
@@ -107,59 +110,32 @@ export async function fetchTaipowerSupply(): Promise<TaipowerSupply | null> {
     }, null);
 }
 
-function parseTaipowerData(raw: Record<string, unknown>): TaipowerSupply {
-    // Taipower JSON structure: aaData array with generation info
-    // row[0] = energy type (燃氣/燃煤/核能/風力/太陽能/水力/etc)
-    // row[1] = group or sub-type
-    // row[2] = unit name (大潭CC#1, etc)
-    // row[3] = capacity (MW)
-    // row[4] = generation (MW)
-    // row[5] = percentage
-    const aaData = (raw as { aaData?: unknown[][] })?.aaData || [];
+function parseTaipowerData(raw: Record<string, any>): TaipowerSupply {
+    // units: per-unit generation; supply: Taipower's own load and reserve figures (MW)
+    const units: Array<{ type: string; unit: string; capacity: number; generation: number }> = raw.units || [];
+    const supply = raw.supply;
+    if (!supply || units.length === 0) throw new Error('Taipower payload incomplete');
 
-    let totalCapacity = 0;
+    const plantMap = new Map<string, { capacity: number; generation: number }>();
+    const typeMap = new Map<string, { capacity: number; generation: number }>();
     let totalGeneration = 0;
 
-    // Group by plant name (strip unit number)
-    const plantMap = new Map<string, { capacity: number; generation: number }>();
-    // Group by energy type
-    const typeMap = new Map<string, { capacity: number; generation: number }>();
+    const add = (map: typeof plantMap, key: string, capacity: number, generation: number) => {
+        const entry = map.get(key) || { capacity: 0, generation: 0 };
+        entry.capacity += capacity;
+        entry.generation += generation;
+        map.set(key, entry);
+    };
 
-    for (const row of aaData) {
-        if (!Array.isArray(row) || row.length < 6) continue;
-        const energyType = String(row[0] || '').replace(/<[^>]*>/g, '').trim();
-        const unitName = String(row[2] || '').replace(/<[^>]*>/g, '').trim();
-        const cap = parseFloat(String(row[3] || '0').replace(/,/g, ''));
-        const gen = parseFloat(String(row[4] || '0').replace(/,/g, ''));
-
-        if (isNaN(cap) || isNaN(gen) || !unitName) continue;
-
-        totalCapacity += cap;
-        totalGeneration += gen;
-
+    for (const { type, unit, capacity, generation } of units) {
+        totalGeneration += generation;
         // Extract plant base name (remove CC#1, #2, etc.)
-        const plantName = unitName.replace(/[#＃]\d+.*$/, '').replace(/CC$/, '').replace(/GT$/, '').replace(/ST$/, '').replace(/\d+$/, '').trim() || unitName;
-
-        // Merge into plant map
-        const plant = plantMap.get(plantName) || { capacity: 0, generation: 0 };
-        plant.capacity += cap;
-        plant.generation += gen;
-        plantMap.set(plantName, plant);
-
-        // Merge into type map
-        if (energyType) {
-            const t = typeMap.get(energyType) || { capacity: 0, generation: 0 };
-            t.capacity += cap;
-            t.generation += gen;
-            typeMap.set(energyType, t);
-        }
+        const plant = unit.replace(/[#＃]\d+.*$/, '').replace(/CC$/, '').replace(/GT$/, '').replace(/ST$/, '').replace(/\d+$/, '').trim() || unit;
+        add(plantMap, plant, capacity, generation);
+        add(typeMap, type, capacity, generation);
     }
 
-    const reserve = totalCapacity - totalGeneration;
-    const reserveRate = totalGeneration > 0 ? (reserve / totalGeneration) * 100 : 0;
-
-    // Convert plant map to sorted array (by generation desc)
-    const sources = Array.from(plantMap.entries())
+    const ranked = (map: typeof plantMap) => Array.from(map.entries())
         .map(([name, d]) => ({
             name,
             capacity: Math.round(d.capacity),
@@ -167,29 +143,23 @@ function parseTaipowerData(raw: Record<string, unknown>): TaipowerSupply {
             percentage: totalGeneration > 0 ? Math.round((d.generation / totalGeneration) * 1000) / 10 : 0,
         }))
         .filter(s => s.generation > 0)
-        .sort((a, b) => b.generation - a.generation)
-        .slice(0, 12);
-
-    // Convert type map to sorted array (by generation desc)
-    const byType = Array.from(typeMap.entries())
-        .map(([type, d]) => ({
-            type,
-            capacity: Math.round(d.capacity),
-            generation: Math.round(d.generation),
-            percentage: totalGeneration > 0 ? Math.round((d.generation / totalGeneration) * 1000) / 10 : 0,
-        }))
-        .filter(t => t.generation > 0)
         .sort((a, b) => b.generation - a.generation);
+
+    // Taipower's published signal, falling back to its thresholds on the reserve margin
+    const signals: Record<string, TaipowerSupply['lightSignal']> = { G: 'green', Y: 'yellow', O: 'orange', R: 'red' };
+    const margin = Number(supply.reserveMargin);
+    const lightSignal = signals[supply.indicator]
+        ?? (margin >= 10 ? 'green' : margin >= 6 ? 'yellow' : supply.reserveCapacity >= 900 ? 'orange' : 'red');
 
     return {
         updatedAt: String(raw.updatedAt || new Date().toISOString()),
-        supplyCapacity: Math.round(totalCapacity),
-        currentLoad: Math.round(totalGeneration),
-        reserveCapacity: Math.round(reserve),
-        reserveMargin: Math.round(reserveRate * 10) / 10,
-        lightSignal: reserveRate >= 10 ? 'green' : reserveRate >= 6 ? 'yellow' : reserveRate >= 3 ? 'orange' : 'red',
-        sources,
-        byType,
+        supplyCapacity: Math.round(supply.supplyCapacity),
+        currentLoad: Math.round(supply.currentLoad),
+        reserveCapacity: Math.round(supply.reserveCapacity),
+        reserveMargin: margin,
+        lightSignal,
+        sources: ranked(plantMap).slice(0, 12),
+        byType: ranked(typeMap).map(({ name, ...rest }) => ({ type: name, ...rest })),
     };
 }
 
@@ -197,15 +167,9 @@ function parseTaipowerData(raw: Record<string, unknown>): TaipowerSupply {
 
 export async function fetchTaiwanEarthquakes(): Promise<TaiwanEarthquake[]> {
     return earthquakeBreaker.execute(async () => {
-        const apiKey = import.meta.env.VITE_CWA_API_KEY || import.meta.env.CWA_API_KEY || '';
-        console.log('[Debug] fetchTaiwanEarthquakes apiKey length:', apiKey.length);
-        const url = import.meta.env.DEV
-            ? `/api/taiwan/data?type=earthquake&cwa_key=${apiKey}`
-            : `/api/taiwan/data?type=earthquake&cwa_key=${apiKey}`;
-        const res = await fetch(url);
+        const res = await fetch('/api/taiwan/data?type=earthquake');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
-        console.log('[Debug] CWA Edge response payload:', raw);
         if (raw.error && !raw.earthquakes?.length) throw new Error(raw.error);
         return parseCWAEarthquakes(raw.earthquakes || []);
     }, []);
@@ -326,6 +290,8 @@ function parseReservoirData(reservoirs: unknown[]): WRAReservoir[] {
             percentage: Number(res.PercentageOfStorage || 0),
             time: String(res.Time || ''),
             status: Number(res.Status || -1),
+            lat: res.Latitude ?? null,
+            lon: res.Longitude ?? null,
         };
     }).filter(r => r.name !== '未知測站' && r.percentage > 0)
         .sort((a, b) => b.percentage - a.percentage); // Sort by percentage descending
@@ -345,7 +311,7 @@ export interface CWAWeatherStation {
     city: string;
     temp: number;        // °C
     humidity: number;    // %
-    windSpeed: number;   // m/s
+    windSpeed: number | null;   // m/s, null when missing
     windDir: string;
     rain: number;        // mm (10min)
     pressure: number;    // hPa
@@ -402,7 +368,7 @@ const forecastBreaker = createCircuitBreaker<CWAForecastLocation[]>({
     persistCache: true,
 });
 
-const typhoonBreaker = createCircuitBreaker<CWATyphoonInfo>({
+const typhoonBreaker = createCircuitBreaker<CWATyphoonInfo | null>({
     name: 'CWA-Typhoon',
     cacheTtlMs: 15 * 60 * 1000,
     persistCache: false,
@@ -418,8 +384,7 @@ const uvBreaker = createCircuitBreaker<UVStation[]>({
 
 export async function fetchCWAWeather(): Promise<CWAWeatherStation[]> {
     return weatherBreaker.execute(async () => {
-        const apiKey = import.meta.env.VITE_CWA_API_KEY || '';
-        const res = await fetch(`/api/taiwan/data?type=weather&cwa_key=${apiKey}`);
+        const res = await fetch('/api/taiwan/data?type=weather');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
         if (raw.error && !raw.stations?.length) throw new Error(raw.error);
@@ -437,8 +402,8 @@ function parseCWAWeather(stations: unknown[]): CWAWeatherStation[] {
             city: String(geo.CountyName || ''),
             temp: Number(obs.AirTemperature || 0),
             humidity: Number(obs.RelativeHumidity || 0),
-            windSpeed: Number(obs.WindSpeed || 0),
-            windDir: String(obs.WindDirection || ''),
+            windSpeed: Number(obs.WindSpeed) >= 0 ? Number(obs.WindSpeed) : null,
+            windDir: formatWindDirection(obs.WindDirection, Number(obs.WindSpeed)),
             rain: Number(obs.Now?.Precipitation || 0),
             pressure: Number(obs.AirPressure || 0),
             lat: Number(st.StationLatitude || geo.Coordinates?.[1]?.StationLatitude || 0),
@@ -452,8 +417,7 @@ function parseCWAWeather(stations: unknown[]): CWAWeatherStation[] {
 
 export async function fetchCWAForecast(): Promise<CWAForecastLocation[]> {
     return forecastBreaker.execute(async () => {
-        const apiKey = import.meta.env.VITE_CWA_API_KEY || '';
-        const res = await fetch(`/api/taiwan/data?type=forecast&cwa_key=${apiKey}`);
+        const res = await fetch('/api/taiwan/data?type=forecast');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
         if (raw.error && !raw.locations?.length) throw new Error(raw.error);
@@ -488,38 +452,39 @@ function parseCWAForecast(locations: unknown[]): CWAForecastLocation[] {
 
 // ─── CWA Typhoon ──────────────────────────────────────────────────────────────
 
-export async function fetchCWATyphoon(): Promise<CWATyphoonInfo> {
-    const defaultInfo: CWATyphoonInfo = { active: false, updatedAt: new Date().toISOString() };
+/** Resolves to null when the source is unavailable, which is not the same as "no typhoon". */
+export async function fetchCWATyphoon(): Promise<CWATyphoonInfo | null> {
     return typhoonBreaker.execute(async () => {
-        const apiKey = import.meta.env.VITE_CWA_API_KEY || '';
-        const res = await fetch(`/api/taiwan/data?type=typhoon&cwa_key=${apiKey}`);
+        const res = await fetch('/api/taiwan/data?type=typhoon');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
-        if (raw.error) {
-            // No typhoon is not an error
-            return { active: false, message: '目前無颱風', updatedAt: raw.updatedAt || new Date().toISOString() };
-        }
+        if (raw.error || !Array.isArray(raw.typhoons)) throw new Error(raw.error || 'Typhoon payload incomplete');
         return parseCWATyphoon(raw);
-    }, defaultInfo);
+    }, null);
+}
+
+function typhoonCategory(windSpeed: number): string {
+    if (windSpeed >= 51) return '強烈颱風';
+    if (windSpeed >= 32.7) return '中度颱風';
+    if (windSpeed >= 17.2) return '輕度颱風';
+    return '熱帶性低氣壓';
 }
 
 function parseCWATyphoon(raw: Record<string, any>): CWATyphoonInfo {
-    // Check if there are any typhoon warnings
-    const typhoon = raw?.typhoon;
-    if (!typhoon || (Array.isArray(typhoon) && typhoon.length === 0)) {
-        return { active: false, message: '目前無颱風警報', updatedAt: raw.updatedAt || new Date().toISOString() };
-    }
-    const info = Array.isArray(typhoon) ? typhoon[0] : typhoon;
+    const updatedAt = String(raw.updatedAt || new Date().toISOString());
+    const [nearest, ...others] = raw.typhoons as Array<Record<string, any>>;
+    if (!nearest) return { active: false, updatedAt };
     return {
         active: true,
-        name: String(info.typhoonName || info.cwaTyphoonName || ''),
-        category: String(info.scale || ''),
-        lat: Number(info.lat || info.latitude || 0),
-        lon: Number(info.lon || info.longitude || 0),
-        pressure: Number(info.pressure || 0),
-        windSpeed: Number(info.windSpeed || info.maxWindSpeed || 0),
-        message: String(info.contents || info.message || ''),
-        updatedAt: raw.updatedAt || new Date().toISOString(),
+        name: String(nearest.name || ''),
+        category: typhoonCategory(nearest.windSpeed),
+        lat: nearest.lat,
+        lon: nearest.lon,
+        pressure: nearest.pressure,
+        windSpeed: nearest.windSpeed,
+        message: '此為西北太平洋熱帶氣旋動態，不代表已對台灣發布警報，請以中央氣象署公告為準。'
+            + (others.length ? `其他活動中：${others.map(o => o.name).join('、')}。` : ''),
+        updatedAt,
     };
 }
 
@@ -527,8 +492,7 @@ function parseCWATyphoon(raw: Record<string, any>): CWATyphoonInfo {
 
 export async function fetchMOENVUV(): Promise<UVStation[]> {
     return uvBreaker.execute(async () => {
-        const apiKey = import.meta.env.VITE_MOENV_API_KEY || '';
-        const res = await fetch(`/api/taiwan/data?type=uv&moenv_key=${apiKey}`);
+        const res = await fetch('/api/taiwan/data?type=uv');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
         if (raw.error && !raw.stations?.length) throw new Error(raw.error);
@@ -571,22 +535,21 @@ export interface TaipowerOutage {
     status: string;
 }
 
-const outageBreaker = createCircuitBreaker<TaipowerOutage[]>({
+const outageBreaker = createCircuitBreaker<TaipowerOutage[] | null>({
     name: 'Taipower-Outage',
     cacheTtlMs: 5 * 60 * 1000,
     persistCache: false,
 });
 
-export async function fetchTaipowerOutage(): Promise<TaipowerOutage[]> {
+/** Resolves to null when the source is unavailable, which is not the same as "no outages". */
+export async function fetchTaipowerOutage(): Promise<TaipowerOutage[] | null> {
     return outageBreaker.execute(async () => {
         const res = await fetch('/api/taiwan/data?type=outage');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const raw = await res.json();
-        if (raw.error && !Array.isArray(raw)) throw new Error(raw.error);
-        // Handle both: { outages: [...] } from edge function, or direct raw array/object from vite plugin
-        const outageData = raw.outages || raw.records || (Array.isArray(raw) ? raw : raw);
-        return parseOutageData(outageData);
-    }, []);
+        if (raw.error || !Array.isArray(raw.outages)) throw new Error(raw.error || 'Outage payload incomplete');
+        return parseOutageData(raw.outages);
+    }, null);
 }
 
 function parseOutageData(outages: unknown): TaipowerOutage[] {

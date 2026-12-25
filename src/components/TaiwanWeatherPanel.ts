@@ -12,6 +12,7 @@ export class TaiwanWeatherPanel extends Panel {
     private stations: CWAWeatherStation[] = [];
     private forecast: CWAForecastLocation[] = [];
     private typhoon: CWATyphoonInfo | null = null;
+    private typhoonLoaded = false;
     private activeTab: SubTab = 'weather';
     private weatherSort: WeatherSort = 'temp';
     private lastUpdate: Date | null = null;
@@ -46,8 +47,9 @@ export class TaiwanWeatherPanel extends Panel {
         this.render();
     }
 
-    public updateTyphoon(data: CWATyphoonInfo): void {
+    public updateTyphoon(data: CWATyphoonInfo | null): void {
         this.typhoon = data;
+        this.typhoonLoaded = true;
         this.lastUpdate = new Date();
         this.render();
     }
@@ -114,7 +116,7 @@ export class TaiwanWeatherPanel extends Panel {
               <span style="font-size:16px;font-weight:700;color:${tempColor};min-width:45px;text-align:right;">${s.temp.toFixed(1)}°</span>
               <div style="flex:1;min-width:0;">
                 <div style="font-size:12px;font-weight:500;">${escapeHtml(s.stationName)}</div>
-                <div style="font-size:10px;color:var(--text-dim);">${escapeHtml(s.city)} · 💧${s.humidity}% · 💨${s.windSpeed}m/s ${escapeHtml(s.windDir)}</div>
+                <div style="font-size:10px;color:var(--text-dim);">${escapeHtml(s.city)} · 💧${s.humidity}% · 💨${s.windSpeed === null ? '--' : `${s.windSpeed}m/s ${escapeHtml(s.windDir)}`}</div>
               </div>
               ${s.rain > 0 ? `<span style="font-size:11px;color:#4fc3f7;font-weight:600;">🌧${s.rain}mm</span>` : ''}
             </div>`;
@@ -151,13 +153,14 @@ export class TaiwanWeatherPanel extends Panel {
     }
 
     private renderTyphoon(): string {
-        if (!this.typhoon) return '<div class="economic-empty">颱風資料載入中...</div>';
+        if (!this.typhoonLoaded) return '<div class="economic-empty">颱風資料載入中...</div>';
+        if (!this.typhoon) return '<div class="economic-empty">目前無法取得颱風資料</div>';
         if (!this.typhoon.active) {
             return `
         <div style="text-align:center;padding:30px 10px;">
           <div style="font-size:48px;margin-bottom:12px;">☀️</div>
-          <div style="font-size:14px;font-weight:500;margin-bottom:6px;">目前無颱風警報</div>
-          <div style="font-size:12px;color:var(--text-dim);">太平洋地區目前沒有影響台灣的颱風</div>
+          <div style="font-size:14px;font-weight:500;margin-bottom:6px;">目前沒有活動中的颱風</div>
+          <div style="font-size:12px;color:var(--text-dim);">西北太平洋與南海沒有活動中的熱帶氣旋</div>
         </div>`;
         }
         const t = this.typhoon;

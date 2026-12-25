@@ -106,14 +106,16 @@ npm run dev
 
 ### 環境變數
 
-在 `.env` 檔案中設定以下 API Key（部分資料來源需要申請）：
+台電供電、水庫水情、天氣觀測、天氣預報和颱風動態使用官方免金鑰來源，不必設定。其他資料請在 `.env` 填入：
 
-| 變數名稱 | 說明 | 申請連結 |
+| 變數名稱 | 用途 | 申請連結 |
 |----------|------|----------|
-| `VITE_CWA_API_KEY` | 中央氣象署 API Key | [CWA 開放資料](https://opendata.cwa.gov.tw/) |
-| `VITE_MOENV_API_KEY` | 環境部 API Key | [MOENV 開放資料](https://data.moenv.gov.tw/) |
-| `VITE_TDX_CLIENT_ID` | TDX 平台 Client ID | [TDX 會員申請](https://tdx.transportdata.tw/) |
-| `VITE_TDX_CLIENT_SECRET` | TDX 平台 Client Secret | 同上 |
+| `CWA_API_KEY` | 地震報告 | [CWA 開放資料](https://opendata.cwa.gov.tw/) |
+| `MOENV_API_KEY` | 空氣品質、紫外線 | [MOENV 開放資料](https://data.moenv.gov.tw/) |
+| `TDX_CLIENT_ID` | 台鐵、高鐵、航班、國道 | [TDX 會員申請](https://tdx.transportdata.tw/) |
+| `TDX_CLIENT_SECRET` | 同上 | 同上 |
+
+> 金鑰只在伺服器端使用。請勿加上 `VITE_` 前綴：前端程式引用到這類變數時，Vite 會把它們打包給瀏覽器。舊的 `VITE_` 名稱仍可讀取，建議改名。
 
 ---
 

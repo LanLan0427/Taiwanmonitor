@@ -63,8 +63,8 @@ async function fetchTDXToken(): Promise<string | null> {
     const cached = getCached('tdx-token', CACHE_TTL_TOKEN);
     if (cached) return cached;
 
-    const clientId = process.env.VITE_TDX_CLIENT_ID || process.env.TDX_CLIENT_ID;
-    const clientSecret = process.env.VITE_TDX_CLIENT_SECRET || process.env.TDX_CLIENT_SECRET;
+    const clientId = process.env.TDX_CLIENT_ID || process.env.VITE_TDX_CLIENT_ID;
+    const clientSecret = process.env.TDX_CLIENT_SECRET || process.env.VITE_TDX_CLIENT_SECRET;
 
     if (!clientId || !clientSecret) {
         console.error('[TDX] Missing Client ID or Secret in environment variables');
@@ -236,6 +236,44 @@ export default async function handler(req: Request): Promise<Response> {
         });
     }
 
+    // ── TRA ──────────────────────────────────────────────────────────
+    if (type === 'tra') {
+        const cachedCombined = getCached('tra-live-combined', CACHE_TTL_LIVE);
+        if (cachedCombined) return jsonResponse(cachedCombined, 30);
+
+        const [stations, liveboards] = await Promise.all([
+            fetchTRAStations(token),
+            fetchTRALiveBoard(token),
+        ]);
+
+        const vehicles = liveboards.map((lb: any) => {
+            const st = stations[lb.StationID];
+            if (!st) return null;
+            return {
+                id: lb.TrainNo,
+                line: 'TRA',
+                type: lb.TrainTypeName?.Zh_tw || '火車',
+                delay: lb.DelayTime,
+                station: st.name,
+                direction: lb.Direction,
+                status: lb.TrainStationStatus,
+                lat: st.lat,
+                lon: st.lon,
+                updated: lb.UpdateTime,
+            };
+        }).filter(Boolean);
+
+        const result = { vehicles, updatedAt: new Date().toISOString() };
+        setCache('tra-live-combined', result);
+        return jsonResponse(result, 30);
+    }
+
+    // ── THSR ─────────────────────────────────────────────────────────
+    if (type === 'thsr') {
+        const cached = getCached('thsr-live-combined', CACHE_TTL_LIVE);
+        if (cached) return jsonResponse(cached, 30);
+
+        const [stations, seats] = await Promise.all([
             fetchTHSRStations(token),
             fetchTHSRAvailability(token),
         ]);
