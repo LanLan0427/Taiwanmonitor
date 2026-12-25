@@ -5,6 +5,8 @@
  * Twitter/Facebook/LinkedIn crawlers hit this, real users get redirected to the SPA.
  */
 
+import { getSiteOrigin } from './_site-origin.js';
+
 const COUNTRY_NAMES = {
   UA: 'Ukraine', RU: 'Russia', CN: 'China', US: 'United States',
   IR: 'Iran', IL: 'Israel', TW: 'Taiwan', KP: 'North Korea',
@@ -16,7 +18,7 @@ const COUNTRY_NAMES = {
 const BOT_UA = /twitterbot|facebookexternalhit|linkedinbot|slackbot|telegrambot|whatsapp|discordbot|redditbot|googlebot/i;
 
 export default function handler(req, res) {
-  const url = new URL(req.url, `https://${req.headers.host}`);
+  const url = new URL(req.url, 'http://localhost');
   const countryCode = (url.searchParams.get('c') || '').toUpperCase();
   const type = url.searchParams.get('t') || 'ciianalysis';
   const ts = url.searchParams.get('ts') || '';
@@ -26,12 +28,13 @@ export default function handler(req, res) {
   const ua = req.headers['user-agent'] || '';
   const isBot = BOT_UA.test(ua);
 
-  const baseUrl = `https://${req.headers.host}`;
-  const spaUrl = `${baseUrl}/?c=${countryCode}&t=${type}${ts ? `&ts=${ts}` : ''}`;
+  const baseUrl = getSiteOrigin();
+  // Encoded, and relative so visitors stay on the domain they used
+  const spaPath = `/?${new URLSearchParams({ c: countryCode, t: type, ...(ts && { ts }) })}`;
 
   // Real users → redirect to SPA
   if (!isBot) {
-    res.writeHead(302, { Location: spaUrl });
+    res.writeHead(302, { Location: spaPath });
     res.end();
     return;
   }
@@ -71,7 +74,7 @@ export default function handler(req, res) {
 <body>
   <h1>${esc(title)}</h1>
   <p>${esc(description)}</p>
-  <p><a href="${esc(spaUrl)}">View live analysis</a></p>
+  <p><a href="${esc(spaPath)}">View live analysis</a></p>
 </body>
 </html>`;
 

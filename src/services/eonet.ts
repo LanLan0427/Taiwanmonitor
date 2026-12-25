@@ -1,4 +1,5 @@
 import type { NaturalEvent, NaturalEventCategory } from '@/types';
+import { NATURAL_EVENT_CATEGORIES } from '@/types';
 import { fetchGDACSEvents, type GDACSEvent } from './gdacs';
 
 interface EonetGeometry {
@@ -54,6 +55,12 @@ const CATEGORY_ICONS: Record<NaturalEventCategory, string> = {
 
 export function getNaturalEventIcon(category: NaturalEventCategory): string {
   return CATEGORY_ICONS[category] || '⚠️';
+}
+
+function normalizeNaturalCategory(category: string): NaturalEventCategory {
+  return NATURAL_EVENT_CATEGORIES.has(category as NaturalEventCategory)
+    ? (category as NaturalEventCategory)
+    : 'manmade';
 }
 
 // Wildfires older than 48 hours are filtered out (stale data)
@@ -151,7 +158,7 @@ async function fetchEonetEvents(days: number): Promise<NaturalEvent[]> {
         id: event.id,
         title: event.title,
         description: event.description || undefined,
-        category: category.id as NaturalEventCategory,
+        category: normalizeNaturalCategory(category.id),
         categoryTitle: category.title,
         lat,
         lon,

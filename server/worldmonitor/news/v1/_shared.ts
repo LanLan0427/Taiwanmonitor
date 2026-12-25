@@ -24,7 +24,7 @@ export function getCacheKey(
   lang: string = 'en',
 ): string {
   const sorted = headlines.slice(0, 5).sort().join('|');
-  const geoHash = geoContext ? ':g' + hashString(geoContext).slice(0, 6) : '';
+  const geoHash = geoContext ? ':g' + hashString(geoContext) : '';
   const hash = hashString(`${mode}:${sorted}`);
   const normalizedVariant = typeof variant === 'string' && variant ? variant.toLowerCase() : 'full';
   const normalizedLang = typeof lang === 'string' && lang ? lang.toLowerCase() : 'en';
