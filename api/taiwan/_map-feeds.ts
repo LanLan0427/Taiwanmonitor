@@ -11,6 +11,8 @@ const CWA_FILES = 'https://cwaopendata.s3.ap-northeast-1.amazonaws.com/';
 const CCTV_LIST = 'https://tisvcloud.freeway.gov.tw/history/motc20/CCTV.xml';
 
 const TIMEOUT_MS = 10_000;
+/** NCDR answers 429 to feed requests less than 3 seconds apart. */
+const ALERT_RETRY_MS = 3_200;
 /** Newest alerts whose area details are fetched; the rest are still listed, without a map area. */
 const MAX_DETAILS = 80;
 const DETAIL_CONCURRENCY = 10;
@@ -21,11 +23,16 @@ const asArray = <T>(value: T | T[] | null | undefined | ''): T[] =>
     value === null || value === undefined || value === '' ? [] : Array.isArray(value) ? value : [value];
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-async function fetchText(url: string, label: string): Promise<string> {
-    const res = await fetch(url, {
+async function fetchText(url: string, label: string, retryMs = 0): Promise<string> {
+    const request = () => fetch(url, {
         headers: { 'User-Agent': 'TaiwanMonitor/1.0' },
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    let res = await request();
+    if (res.status === 429 && retryMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, retryMs));
+        res = await request();
+    }
     if (!res.ok) throw new Error(`${label} HTTP ${res.status}`);
     return (await res.text()).replace(/^\uFEFF/, '');
 }
@@ -141,8 +148,8 @@ async function loadCap(entry: Json): Promise<HazardAlert[]> {
     }
 }
 
-export async function loadAlerts(now = Date.now()): Promise<Json> {
-    const feed = parseJson(await fetchText(ALERT_FEED, 'NCDR feed'), 'NCDR feed');
+export async function loadAlerts(now = Date.now(), retryMs = ALERT_RETRY_MS): Promise<Json> {
+    const feed = parseJson(await fetchText(ALERT_FEED, 'NCDR feed', retryMs), 'NCDR feed');
     if (!feed.updated) throw new Error('NCDR feed format not recognised');
     const entries = asArray<Json>(feed.entry)
         .filter(e => e.status === 'Actual' && e.msgType !== 'Cancel')

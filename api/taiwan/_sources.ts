@@ -39,6 +39,8 @@ export function cacheTtlMs(type: string): number {
 const TYPHOON_STALE_MS = 12 * 60 * 60 * 1000;
 
 const cache = new Map<string, { data: Json; ts: number }>();
+/** Requests under way, so simultaneous visitors share one upstream call. */
+const inFlight = new Map<string, Promise<Json>>();
 
 async function fetchJson(url: string, label: string): Promise<any> {
     const res = await fetch(url, {
@@ -243,6 +245,14 @@ export async function loadTaiwanData(type: string, keys: TaiwanKeys = {}): Promi
     const cached = cache.get(type);
     if (cached && Date.now() - cached.ts < cacheTtlMs(type)) return cached.data;
 
+    const pending = inFlight.get(type);
+    if (pending) return pending;
+    const request = loadFresh(type, keys).finally(() => inFlight.delete(type));
+    inFlight.set(type, request);
+    return request;
+}
+
+async function loadFresh(type: string, keys: TaiwanKeys): Promise<Json> {
     const loaders = new Map<string, () => Promise<Json>>([
         ['power', loadPower],
         ['outage', loadOutage],

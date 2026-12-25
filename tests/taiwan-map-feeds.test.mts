@@ -2,6 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadAlerts, normalizeRadar, parseCameras, parseCap, parseFeedTime } from '../api/taiwan/_map-feeds.ts';
+import { loadTaiwanData } from '../api/taiwan/_sources.ts';
 import { alertPoints, alertTowns, summarizeAreas, type HazardAlert } from '../src/services/taiwan/map-feeds.ts';
 
 const realFetch = globalThis.fetch;
@@ -55,6 +56,23 @@ describe('NCDR alerts', () => {
     const { alerts } = await loadAlerts(Date.parse('2026-12-26T00:00:00+08:00'));
     assert.deepEqual(alerts.map((a: HazardAlert) => a.id), ['live', 'foreign']);
     assert.ok(!requested.some(u => u.includes('evil.example')));
+  });
+
+  it('retries once when NCDR says requests are too close together', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => (++calls === 1
+      ? new Response('{"Warning":"限制存取間隔時間為3秒"}', { status: 429 })
+      : new Response('{"updated":"x"}'))) as typeof fetch;
+    assert.deepEqual(await loadAlerts(Date.now(), 1), { alerts: [] });
+    assert.equal(calls, 2);
+  });
+
+  it('shares one upstream request between simultaneous visitors', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => { calls++; return new Response('{"updated":"x"}'); }) as typeof fetch;
+    const [a, b] = await Promise.all([loadTaiwanData('alerts'), loadTaiwanData('alerts')]);
+    assert.equal(calls, 1);
+    assert.deepEqual(a, b);
   });
 
   it('treats a missing feed list as no alerts but a broken feed as an error', async () => {

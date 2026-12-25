@@ -38,7 +38,8 @@ export class TaiwanAlertsPanel extends Panel {
 
   constructor() {
     super({ id: 'taiwan-alerts', title: '🚨 災害示警' });
-    this.setContent('<div class="economic-empty">災害示警載入中...</div>');
+    // Not setContent(): its delayed write would replace alerts that arrive within 150 ms
+    this.content.innerHTML = '<div class="economic-empty">災害示警載入中...</div>';
   }
 
   /** null means the source is unavailable. */
