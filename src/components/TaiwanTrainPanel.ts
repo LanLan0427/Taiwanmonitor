@@ -182,7 +182,7 @@ export class TaiwanTrainPanel extends Panel {
 
     return `
       <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px;">
-        <span>營運中: <strong>${this.thsrTrains.length}</strong> 班次</span>
+        <span>可搭乘班次: <strong>${this.thsrTrains.length}</strong></span>
         <span style="color:var(--text-secondary);">南下 ${southbound} · 北上 ${northbound}</span>
       </div>
       <div style="max-height:320px;overflow-y:auto;">
@@ -196,7 +196,7 @@ export class TaiwanTrainPanel extends Panel {
               <div style="min-width:50px;font-weight:600;font-size:13px;color:var(--text-primary);">${escapeHtml(t.id)}</div>
               <div style="flex:1;min-width:0;">
                 <div style="font-size:12px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                  ${escapeHtml(t.originStation)} → ${escapeHtml(t.destStation)}
+                  ${escapeHtml(t.departureTime)} ${escapeHtml(t.originStation)} → ${escapeHtml(t.destStation)}
                 </div>
                 <div style="font-size:10px;color:var(--text-dim);margin-top:2px;">
                   ${lastStops.map(s => `${escapeHtml(s.station)}: ${this.seatStatusIcon(s.standard)}`).join(' ')}

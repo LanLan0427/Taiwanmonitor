@@ -7,6 +7,8 @@ import type { HighwaySection } from '@/services/taiwan/tdx';
 
 type HwyView = 'congested' | 'all';
 
+const isSlow = (s: HighwaySection) => s.congestionLevel >= 2 || s.congestionLevel === -1;
+
 export class TaiwanHighwayPanel extends Panel {
   private sections: HighwaySection[] = [];
   private loaded = false;
@@ -47,20 +49,24 @@ export class TaiwanHighwayPanel extends Panel {
 
   private getCongestionColor(level: number): string {
     switch (level) {
-      case 0: return '#4caf50';  // 暢通
-      case 1: return '#ffc107';  // 略壅
-      case 2: return '#ff9800';  // 壅塞
-      case 3: return '#ff1744';  // 嚴重壅塞
+      case 1: return '#4caf50';
+      case 2: return '#ffc107';
+      case 3: return '#ff9800';
+      case 4:
+      case 5:
+      case -1: return '#ff1744';
       default: return '#888';
     }
   }
 
   private getCongestionLabel(level: number): string {
     switch (level) {
-      case 0: return '暢通';
-      case 1: return '略壅';
-      case 2: return '壅塞';
-      case 3: return '嚴重壅塞';
+      case 1: return '順暢';
+      case 2:
+      case 3: return '車多';
+      case 4:
+      case 5: return '壅塞';
+      case -1: return '道路封閉';
       default: return '—';
     }
   }
@@ -71,12 +77,13 @@ export class TaiwanHighwayPanel extends Panel {
 
     let filtered = [...this.sections];
     if (this.view === 'congested') {
-      filtered = filtered.filter(s => s.congestionLevel >= 1);
+      filtered = filtered.filter(isSlow);
     }
-    filtered.sort((a, b) => b.congestionLevel - a.congestionLevel || a.travelSpeed - b.travelSpeed);
+    const severity = (s: HighwaySection) => s.congestionLevel === -1 ? 6 : s.congestionLevel;
+    filtered.sort((a, b) => severity(b) - severity(a) || a.travelSpeed - b.travelSpeed);
 
-    const congestedCount = this.sections.filter(s => s.congestionLevel >= 1).length;
-    const heavyCount = this.sections.filter(s => s.congestionLevel >= 2).length;
+    const congestedCount = this.sections.filter(isSlow).length;
+    const heavyCount = this.sections.filter(s => s.congestionLevel >= 4).length;
     const avgSpeed = this.sections.length > 0
       ? Math.round(this.sections.reduce((s, sec) => s + sec.travelSpeed, 0) / this.sections.filter(s => s.travelSpeed > 0).length || 0)
       : 0;
@@ -84,7 +91,7 @@ export class TaiwanHighwayPanel extends Panel {
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
         <select id="hwy-view-select" style="${this.selectStyle}">
-          <option value="congested" ${this.view === 'congested' ? 'selected' : ''}>⚠️ 壅塞路段 (${congestedCount})</option>
+          <option value="congested" ${this.view === 'congested' ? 'selected' : ''}>⚠️ 車多壅塞 (${congestedCount})</option>
           <option value="all" ${this.view === 'all' ? 'selected' : ''}>📋 全部路段 (${this.sections.length})</option>
         </select>
         <span style="font-size:11px;color:var(--text-dim);">
@@ -107,7 +114,7 @@ export class TaiwanHighwayPanel extends Panel {
                 </div>
                 <div style="text-align:right;">
                   <div style="font-size:12px;font-weight:600;color:${color};">${s.travelSpeed > 0 ? s.travelSpeed + ' km/h' : label}</div>
-                  ${s.travelTime > 0 ? `<div style="font-size:10px;color:var(--text-dim);">${Math.round(s.travelTime / 60)} 分鐘</div>` : ''}
+                  ${s.travelTime > 0 ? `<div style="font-size:10px;color:var(--text-dim);">${Math.max(1, Math.round(s.travelTime / 60))} 分鐘</div>` : ''}
                 </div>
               </div>`;
     }).join('')}

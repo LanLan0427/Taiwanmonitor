@@ -8,6 +8,7 @@ import { promisify } from 'util';
 import pkg from './package.json';
 import { VARIANT_META } from './src/config/variant-meta';
 import { loadTaiwanData } from './api/taiwan/_sources';
+import { loadTdx } from './api/taiwan/_tdx';
 
 const isE2E = process.env.VITE_E2E === '1';
 const isDesktopBuild = process.env.VITE_DESKTOP_RUNTIME === '1';
@@ -604,241 +605,22 @@ function taiwanDataPlugin(): Plugin {
 }
 
 function taiwanTdxPlugin(): Plugin {
-  const cache = new Map<string, { data: any; ts: number }>();
-
-  function getCached(key: string, ttl: number): any {
-    const entry = cache.get(key);
-    if (entry && Date.now() - entry.ts < ttl) return entry.data;
-    return null;
-  }
-  function getStaleCached(key: string): any {
-    return cache.get(key)?.data ?? null;
-  }
-  async function sleep(ms: number): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  }
-  async function fetchJsonWithRetry(url: string, init: RequestInit, label: string, retries = 2, delayMs = 1200): Promise<any> {
-    let lastError: Error | null = null;
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        const response = await fetch(url, init);
-        if (response.ok) {
-          return await response.json();
-        }
-
-        const body = await response.text().catch(() => '');
-        const retryable = response.status === 429 || response.status >= 500;
-        if (retryable && attempt < retries) {
-          const waitMs = delayMs * (attempt + 1);
-          console.warn(`[TDX] ${label} retry ${attempt + 1}/${retries} after HTTP ${response.status}`);
-          await sleep(waitMs);
-          continue;
-        }
-
-        throw new Error(`${label} HTTP ${response.status}${body ? `: ${body.slice(0, 160)}` : ''}`);
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-        if (attempt < retries) {
-          const waitMs = delayMs * (attempt + 1);
-          console.warn(`[TDX] ${label} retry ${attempt + 1}/${retries} after error: ${lastError.message}`);
-          await sleep(waitMs);
-          continue;
-        }
-      }
-    }
-
-    throw lastError ?? new Error(`${label} failed`);
-  }
-  async function fetchTDXToken(): Promise<string | null> {
-    const cached = getCached('tdx-token', 12 * 60 * 60 * 1000);
-    if (cached) return cached;
-    const clientId = readServerEnv('TDX_CLIENT_ID');
-    const clientSecret = readServerEnv('TDX_CLIENT_SECRET');
-    if (!clientId || !clientSecret) { console.error('[TDX] Missing credentials'); return null; }
-    try {
-      const res = await fetch('https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret })
-      });
-      console.log('[TDX Debug] Token response status:', res.status);
-      if (!res.ok) { const txt = await res.text(); console.error('[TDX] Token error:', txt); return null; }
-      const data = await res.json();
-      if (data.access_token) {
-        cache.set('tdx-token', { data: data.access_token, ts: Date.now() });
-        console.log('[TDX] Token acquired successfully');
-        return data.access_token;
-      }
-      console.error('[TDX] No access_token in response:', data);
-      return null;
-    } catch (e) { console.error('[TDX] Token fetch exception:', e); return null; }
-  }
-  async function fetchTRAStations(token: string): Promise<any> {
-    const cached = getCached('tra-stations', 24 * 60 * 60 * 1000);
-    if (cached) return cached;
-    try {
-      const res = await fetch('https://tdx.transportdata.tw/api/basic/v3/Rail/TRA/Station?$format=JSON', { headers: { 'Authorization': `Bearer ${token}` } });
-      const data = await res.json();
-      const stMap: Record<string, any> = {};
-      if (data?.Stations) {
-        data.Stations.forEach((s: any) => {
-          stMap[s.StationID] = { lon: s.StationPosition.PositionLon, lat: s.StationPosition.PositionLat, name: s.StationName.Zh_tw, enName: s.StationName.En };
-        });
-      }
-      cache.set('tra-stations', { data: stMap, ts: Date.now() });
-      return stMap;
-    } catch { return {}; }
-  }
   return {
     name: 'taiwan-tdx',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith('/api/taiwan/tdx')) return next();
-        const url = new URL(req.url, 'http://localhost');
-        const type = url.searchParams.get('type') || 'tra';
-        if (type === 'tra') {
-          const cachedCombined = getCached('tra-live-combined', 30 * 1000);
-          if (cachedCombined) {
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(cachedCombined));
-            return;
-          }
-          const token = await fetchTDXToken();
-          if (!token) {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ vehicles: [], error: 'TDX Auth Failed' }));
-            return;
-          }
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const [stations, liveRes] = await Promise.all([
-              fetchTRAStations(token),
-              fetch('https://tdx.transportdata.tw/api/basic/v3/Rail/TRA/TrainLiveBoard?$format=JSON', { headers: { 'Authorization': `Bearer ${token}` }, signal: controller.signal })
-            ]);
-            clearTimeout(timeoutId);
-            if (!liveRes.ok) {
-              console.error(`[TDX] LiveBoard HTTP ${liveRes.status}`);
-              const errText = await liveRes.text().catch(() => '');
-              console.error(`[TDX] LiveBoard error body:`, errText.substring(0, 200));
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ vehicles: [], error: `TDX LiveBoard HTTP ${liveRes.status}`, updatedAt: new Date().toISOString() }));
-              return;
-            }
-            const liveData = await liveRes.json();
-            const liveboards = liveData.TrainLiveBoards || [];
-            console.log(`[TDX] LiveBoard fetched: ${liveboards.length} entries`);
-            const vehicles = liveboards.map((lb: any) => {
-              const st = stations[lb.StationID];
-              if (!st) return null;
-              return {
-                id: lb.TrainNo, line: 'TRA', type: lb.TrainTypeName?.Zh_tw || '火車', delay: lb.DelayTime,
-                station: st.name, direction: lb.Direction, status: lb.TrainStationStatus,
-                lat: st.lat, lon: st.lon, updated: lb.UpdateTime
-              };
-            }).filter(Boolean);
-            const result = { vehicles, updatedAt: new Date().toISOString() };
-            cache.set('tra-live-combined', { data: result, ts: Date.now() });
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(result));
-          } catch (e: any) {
-            console.error('[TDX] TRA fetch error:', e.message);
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ vehicles: [], error: e.name === 'AbortError' ? 'TDX API Timeout (10s)' : e.message, updatedAt: new Date().toISOString() }));
-          }
-        } else if (type === 'thsr') {
-          const cachedThsr = getCached('thsr-availability', 60 * 1000);
-          if (cachedThsr) {
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(cachedThsr));
-            return;
-          }
-          const token = await fetchTDXToken();
-          if (!token) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ trains: [], error: 'TDX Auth Failed' })); return; }
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const [stationsRes, availRes] = await Promise.all([
-              fetch('https://tdx.transportdata.tw/api/basic/v2/Rail/THSR/Station?$format=JSON', { headers: { 'Authorization': `Bearer ${token}` }, signal: controller.signal }),
-              fetch('https://tdx.transportdata.tw/api/basic/v2/Rail/THSR/AvailableSeatStatusList?$format=JSON', { headers: { 'Authorization': `Bearer ${token}` }, signal: controller.signal }),
-            ]);
-            clearTimeout(timeoutId);
-            const stationsData = await stationsRes.json();
-            const availData = await availRes.json();
-            const stationMap: Record<string, string> = {};
-            if (Array.isArray(stationsData)) stationsData.forEach((s: any) => { stationMap[s.StationID] = s.StationName?.Zh_tw || s.StationID; });
-            const result = { stations: stationMap, availability: availData?.AvailableSeats || [], updatedAt: new Date().toISOString() };
-            cache.set('thsr-availability', { data: result, ts: Date.now() });
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(result));
-          } catch (e: any) {
-            res.statusCode = 500; res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ trains: [], error: e.message }));
-          }
-        } else if (type === 'flights') {
-          const cachedFlights = getCached('taiwan-flights', 2 * 60 * 1000);
-          if (cachedFlights) {
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(cachedFlights));
-            return;
-          }
-          const token = await fetchTDXToken();
-          if (!token) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ flights: [], error: 'TDX Auth Failed' })); return; }
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const airports = ['TPE', 'TSA', 'KHH'];
-            const responses = await Promise.all(airports.map(ap =>
-              fetch(`https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/${ap}?$format=JSON`, { headers: { 'Authorization': `Bearer ${token}` }, signal: controller.signal })
-                .then(r => r.json()).then(d => ({ airport: ap, data: d }))
-                .catch(() => ({ airport: ap, data: null }))
-            ));
-            clearTimeout(timeoutId);
-            const result = { airports: responses, updatedAt: new Date().toISOString() };
-            cache.set('taiwan-flights', { data: result, ts: Date.now() });
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(result));
-          } catch (e: any) {
-            res.statusCode = 500; res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ flights: [], error: e.message }));
-          }
-        } else if (type === 'highway') {
-          const cachedHwy = getCached('highway-traffic', 60 * 1000);
-          if (cachedHwy) {
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(cachedHwy));
-            return;
-          }
-          const token = await fetchTDXToken();
-          if (!token) { res.statusCode = 500; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ sections: [], error: 'TDX Auth Failed' })); return; }
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const data = await fetchJsonWithRetry(
-              'https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway?$format=JSON',
-              { headers: { 'Authorization': `Bearer ${token}` }, signal: controller.signal },
-              'TDX Highway',
-              2,
-              1500,
-            );
-            clearTimeout(timeoutId);
-            const result = { sections: data?.LiveTraffics || data || [], updatedAt: new Date().toISOString() };
-            cache.set('highway-traffic', { data: result, ts: Date.now() });
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(result));
-          } catch (e: any) {
-            const stale = getStaleCached('highway-traffic');
-            res.statusCode = stale ? 200 : 500; res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(stale ?? { sections: [], error: e.message }));
-          }
-        } else {
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ vehicles: [], error: 'Unknown TDX type' }));
-        }
+
+        const type = new URL(req.url, 'http://localhost').searchParams.get('type') || 'tra';
+        const { data } = await loadTdx(type, {
+          clientId: readServerEnv('TDX_CLIENT_ID'),
+          clientSecret: readServerEnv('TDX_CLIENT_SECRET'),
+        });
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(JSON.stringify(data));
       });
-    }
+    },
   };
 }
 

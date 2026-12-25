@@ -21,7 +21,7 @@
 | CWA 雷達回波 | 未完成 | 未找到台灣氣象雷達回波資料服務或面板整合 | — |
 | NCDR 災害示警 API | 未完成 | 未找到 `NCDR`、災害示警、土石流、淹水、道路封閉等相關實作 | — |
 | MOENV AQI 空氣品質 | 已完成 | 已整合 AQI、PM2.5、PM10、O₃ 與排序分級 | `src/services/taiwan/index.ts`, `api/taiwan/data.ts` |
-| MOENV UV 紫外線 | 已完成 | 已整合 UVI 與等級分類 | `src/services/taiwan/index.ts`, `api/taiwan/data.ts` |
+| CWA UV 紫外線 | 已完成 | 已整合 UVI 與等級分類 | `src/services/taiwan/index.ts`, `api/taiwan/data.ts` |
 
 ## 二、交通 / 基建
 
@@ -41,7 +41,7 @@
 ### 已完成
 
 - CWA：即時天氣、預報、颱風、地震
-- MOENV：AQI、UV
+- MOENV：AQI
 - TDX：台鐵、高鐵、航班、國道路況
 - 台電：發電 / 備轉 / 停電
 - 水利署：水庫水情

@@ -84,7 +84,7 @@ export class TaiwanEnvPanel extends Panel {
     switch (this.activeTab) {
       case 'aqi': contentHtml = this.renderAQI(); sourceLabel = '環境部 MOENV'; break;
       case 'reservoir': contentHtml = this.renderReservoirs(); sourceLabel = '經濟部水利署 WRA'; break;
-      case 'uv': contentHtml = this.renderUV(); sourceLabel = '環境部 MOENV'; break;
+      case 'uv': contentHtml = this.renderUV(); sourceLabel = '中央氣象署 CWA'; break;
     }
     const updateTime = this.lastUpdate
       ? this.lastUpdate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

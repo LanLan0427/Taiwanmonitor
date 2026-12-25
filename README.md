@@ -27,7 +27,7 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 |------|----------|------|
 | **空氣品質 (AQI)** | 環境部 (MOENV) | 各測站 AQI 指數、PM2.5、PM10、O₃、主要污染物，依嚴重度排序並以顏色分級 |
 | **水庫水情** | 水利署 (WRA) | 全台主要水庫蓄水百分比、有效蓄水量、水位高度 |
-| **紫外線指數** | 環境部 (MOENV) | 各測站 UVI，自動分級（低量 → 危險） |
+| **紫外線指數** | 中央氣象署 (CWA) | 各測站 UVI，自動分級（低量 → 危險） |
 
 ### ⚡ 供電與地震
 
@@ -71,7 +71,7 @@ Taiwan Monitor 以台灣即時公共資訊監測為核心，聚焦以下**台灣
 | API | 用途 | 快取機制 |
 |-----|------|----------|
 | [中央氣象署開放資料平台](https://opendata.cwa.gov.tw/) | 地震、天氣觀測、預報、颱風 | Circuit Breaker + 5–30 分鐘快取 |
-| [環境部開放資料平台](https://data.moenv.gov.tw/) | AQI 空氣品質、紫外線指數 | Circuit Breaker + 5–30 分鐘快取 |
+| [環境部開放資料平台](https://data.moenv.gov.tw/) | AQI 空氣品質 | Circuit Breaker + 5–30 分鐘快取 |
 | [台灣電力公司](https://www.taipower.com.tw/) | 供電資訊 | Circuit Breaker + 5 分鐘快取 |
 | [水利署](https://fhy.wra.gov.tw/) | 水庫水情 | Circuit Breaker + 10 分鐘快取 |
 | [交通部 TDX 平台](https://tdx.transportdata.tw/) | 台鐵即時動態、車站資訊、機場航班、國道路況 | 依 TDX 授權規範 |
@@ -106,14 +106,16 @@ npm run dev
 
 ### 環境變數
 
-台電供電、水庫水情、天氣觀測、天氣預報和颱風動態使用官方免金鑰來源，不必設定。其他資料請在 `.env` 填入：
+台電供電、水庫水情、天氣觀測、天氣預報、紫外線和颱風動態使用官方免金鑰來源，不必設定。其他資料請在 `.env` 填入：
 
 | 變數名稱 | 用途 | 申請連結 |
 |----------|------|----------|
 | `CWA_API_KEY` | 地震報告 | [CWA 開放資料](https://opendata.cwa.gov.tw/) |
-| `MOENV_API_KEY` | 空氣品質、紫外線 | [MOENV 開放資料](https://data.moenv.gov.tw/) |
+| `MOENV_API_KEY` | 空氣品質 | [MOENV 開放資料](https://data.moenv.gov.tw/) |
 | `TDX_CLIENT_ID` | 台鐵、高鐵、航班、國道 | [TDX 會員申請](https://tdx.transportdata.tw/) |
 | `TDX_CLIENT_SECRET` | 同上 | 同上 |
+
+> TDX 免費帳號每分鐘限 5 次請求，因此車站、機場、航空公司和路段名稱隨專案附上（`api/taiwan/_tdx-reference.ts`）。名稱有異動時執行 `node scripts/update-tdx-reference.mjs` 更新。
 
 > 金鑰只在伺服器端使用。請勿加上 `VITE_` 前綴：前端程式引用到這類變數時，Vite 會把它們打包給瀏覽器。舊的 `VITE_` 名稱仍可讀取，建議改名。
 
@@ -152,7 +154,7 @@ Taiwanmonitor/
 
 - **[World Monitor](https://github.com/koala73/worldmonitor)** — 由 Elie Habib 開發的原始專案，提供了強大的即時全球情資儀表板架構。本專案基於其開源程式碼進行台灣在地化開發。
 - **[中央氣象署](https://www.cwa.gov.tw/)** — 天氣、地震、颱風資料
-- **[環境部](https://www.moenv.gov.tw/)** — 空氣品質、紫外線資料
+- **[環境部](https://www.moenv.gov.tw/)** — 空氣品質資料
 - **[台灣電力公司](https://www.taipower.com.tw/)** — 供電資訊
 - **[水利署](https://www.wra.gov.tw/)** — 水庫水情資料
 - **[交通部 TDX 平台](https://tdx.transportdata.tw/)** — 台鐵即時動態、機場航班、國道路況

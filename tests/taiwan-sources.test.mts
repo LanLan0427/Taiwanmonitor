@@ -7,8 +7,10 @@ import {
   normalizeReservoirs,
   normalizeSupply,
   normalizeTyphoons,
+  normalizeUV,
 } from '../api/taiwan/_sources.ts';
 import tdxHandler from '../api/taiwan/tdx.ts';
+import { parseFlights, parseHighway, parseTHSR } from '../api/taiwan/_tdx.ts';
 import { formatWindDirection } from '../src/services/taiwan/wind.ts';
 
 const realFetch = globalThis.fetch;
@@ -53,6 +55,11 @@ describe('Taiwan source normalisation', () => {
     assert.equal(res.PercentageOfStorage, 50);
   });
 
+  it('skips stations without a UV reading', () => {
+    const s = (StationName: string, UVIndex: string) => ({ StationName, WeatherElement: { UVIndex }, GeoInfo: { CountyName: 'X' } });
+    assert.deepEqual(normalizeUV([s('A', '0'), s('B', '-99'), s('C', '7.2')]).map(x => [x.sitename, x.uvi]), [['A', '0'], ['C', '7.2']]);
+  });
+
   it('ignores typhoon tracks CWA has stopped updating', () => {
     const track = (DateTime: string) => ({ cwaopendata: { Dataset: { TropicalCyclones: { TropicalCyclone: {
       CwaTyphoonName: '查帕卡',
@@ -81,7 +88,7 @@ describe('Taiwan source failures', () => {
     globalThis.fetch = (async () => new Response('', { status: 202 })) as typeof fetch;
     assert.match((await loadTaiwanData('outage')).error, /non-JSON/);
     globalThis.fetch = (async () => new Response('api_key 不存在。')) as typeof fetch;
-    assert.match((await loadTaiwanData('uv', { moenvKey: 'x' })).error, /api_key 不存在/);
+    assert.match((await loadTaiwanData('aqi', { moenvKey: 'x' })).error, /api_key 不存在/);
     assert.match((await loadTaiwanData('earthquake')).error, /CWA_API_KEY/);
     assert.match((await loadTaiwanData('constructor')).error, /Unknown type/);
   });
@@ -93,24 +100,63 @@ describe('Taiwan source failures', () => {
   });
 });
 
+describe('TDX parsing', () => {
+  it('lists each THSR train once, from its next boarding station', () => {
+    const row = (TrainNo: string, StationID: string, DepartureTime: string) => ({
+      TrainNo, StationID, DepartureTime, StationName: { Zh_tw: StationID }, EndingStationName: { Zh_tw: '左營' }, StopStations: [],
+    });
+    const raw = { AvailableSeats: [row('803', '1040', '10:50'), row('803', '1000', '10:00'), row('805', '1000', '11:00')] };
+    const at = (time: string) => parseTHSR(raw, Date.parse(`2026-12-25T${time}:00+08:00`)).map(t => `${t.id}@${t.departureTime}`);
+    assert.deepEqual(at('09:00'), ['803@10:00', '805@11:00']);
+    assert.deepEqual(at('10:30'), ['803@10:50', '805@11:00']);
+    assert.deepEqual(at('23:50'), ['803@10:00', '805@11:00']); // next day's list
+  });
+
+  it('keeps passenger flights near now, across midnight', () => {
+    const f = (FlightNumber: string, ScheduleDepartureTime: string, extra = {}) =>
+      ({ AirlineID: 'CI', FlightNumber, DepartureAirportID: 'TPE', ArrivalAirportID: 'NRT', ScheduleDepartureTime, DepartureRemark: '準時ON TIME', IsCargo: false, ...extra });
+    const flights = parseFlights([{ AirportID: 'TPE', FIDSArrival: [], FIDSDeparture: [
+      f('1', '2026-12-24T23:30'), f('3', '2026-12-26T00:30'), f('2', '2026-12-25T23:40'),
+      f('4', '2026-12-26T00:10', { IsCargo: true }), f('5', '2026-12-26T09:00'),
+    ] }], Date.parse('2026-12-25T23:50:00+08:00'));
+    assert.deepEqual(flights.map(x => x.flightNo), ['CI2', 'CI3']);
+    assert.equal(flights[0]?.airline, '中華航空');
+    assert.equal(flights[0]?.status, '準時');
+  });
+
+  it('names freeway sections', () => {
+    const [s] = parseHighway({ LiveTraffics: [{ SectionID: '0001', TravelTime: 53, TravelSpeed: 70, CongestionLevel: '2' }] });
+    assert.equal(s?.sectionName, '國道1號(基隆端到基隆)');
+    assert.equal(s?.direction, '南向');
+    assert.equal(s?.congestionLevel, 2);
+  });
+});
+
 describe('TDX edge handler', () => {
-  it('serves both TRA and THSR', async () => {
+  it('uses one request per type, shares it, and respects the rate limit', async () => {
     process.env.TDX_CLIENT_ID = 'test-id';
     process.env.TDX_CLIENT_SECRET = 'test-secret';
-    const station = { StationID: '1000', StationPosition: { PositionLon: 121.5, PositionLat: 25 }, StationName: { Zh_tw: '臺北', En: 'Taipei' } };
+    const calls: string[] = [];
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.includes('/token')) return json({ access_token: 't' });
-      if (url.includes('TRA/Station')) return json({ Stations: [station] });
+      if (url.includes('/token')) return json({ access_token: 't', expires_in: 86400 });
+      calls.push(url);
       if (url.includes('TrainLiveBoard')) return json({ TrainLiveBoards: [{ TrainNo: '123', StationID: '1000', TrainTypeName: { Zh_tw: '自強' }, DelayTime: 2 }] });
-      if (url.includes('THSR/Station')) return json([station]);
-      if (url.includes('AvailableSeatStatusList')) return json({ AvailableSeats: [{ TrainNo: '803', StopStations: [{ StationID: '1000', StationName: { Zh_tw: '臺北' } }] }] });
-      throw new Error(`unexpected ${url}`);
+      return new Response('{"message":"API rate limit exceeded"}', { status: 429, headers: { 'retry-after': '48' } });
     }) as typeof fetch;
-    const get = async (type: string) => (await tdxHandler(new Request(`http://localhost/api/taiwan/tdx?type=${type}`))).json();
-    const tra = await get('tra');
+    const get = (type: string) => tdxHandler(new Request(`http://localhost/api/taiwan/tdx?type=${type}`));
+
+    const [first] = await Promise.all([get('tra'), get('tra')]);
+    const tra = await first.json();
     assert.equal(tra.vehicles[0].id, '123');
     assert.equal(tra.vehicles[0].station, '臺北');
-    assert.equal((await get('thsr')).trains[0].id, '803');
+    assert.equal(calls.length, 1);
+
+    const limited = await get('highway');
+    assert.match((await limited.json()).error, /retry in 48s/);
+    assert.equal(limited.headers.get('cache-control'), 'no-store');
+    await get('flights'); // blocked locally, without another request
+    assert.equal(calls.length, 2);
+    assert.equal((await (await get('tra')).json()).vehicles.length, 1);
   });
 });

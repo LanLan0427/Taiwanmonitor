@@ -3,7 +3,7 @@
  * and the Vite dev server (vite.config.ts) so both serve identical payloads.
  *
  * Power, reservoirs, weather, forecast and typhoon tracks use official files that need no key.
- * Earthquakes need a CWA key; AQI and UV need a MOENV key.
+ * Earthquakes need a CWA key and AQI needs a MOENV key.
  */
 import { RESERVOIR_STATIONS } from './_reservoir-stations';
 
@@ -133,10 +133,33 @@ async function loadReservoirs(): Promise<Json> {
 
 // ─── CWA ──────────────────────────────────────────────────────────────────────
 
-async function loadWeather(): Promise<Json> {
+async function fetchObservations(): Promise<Json[]> {
     const raw = await fetchJson(`${CWA_FILES}/Observation/O-A0003-001.json`, 'CWA weather');
     const stations = asArray(raw?.cwaopendata?.dataset?.Station);
     if (stations.length === 0) throw new Error('CWA weather returned no stations');
+    return stations;
+}
+
+async function loadWeather(): Promise<Json> {
+    return { stations: await fetchObservations() };
+}
+
+/** Stations with a UV sensor; CWA marks a missing reading with -99. */
+export function normalizeUV(stations: Json[]): Json[] {
+    return stations
+        .filter(s => num(s.WeatherElement?.UVIndex) >= 0)
+        .map(s => ({
+            sitename: s.StationName,
+            county: s.GeoInfo?.CountyName ?? '',
+            uvi: String(s.WeatherElement.UVIndex),
+            publishtime: s.ObsTime?.DateTime ?? '',
+        }));
+}
+
+async function loadUV(): Promise<Json> {
+    // MOENV's UV feed republishes these CWA readings, but was over a day behind when checked.
+    const stations = normalizeUV(await fetchObservations());
+    if (stations.length === 0) throw new Error('CWA UV returned no readings');
     return { stations };
 }
 
@@ -218,10 +241,7 @@ export async function loadTaiwanData(type: string, keys: TaiwanKeys = {}): Promi
         ['typhoon', loadTyphoon],
         ['earthquake', () => loadEarthquakes(keys.cwaKey)],
         ['aqi', () => loadMoenv('aqx_p_432', 'ImportDate', keys.moenvKey || MOENV_SHARED_KEY)],
-        ['uv', () => {
-            if (!keys.moenvKey) throw new Error('MOENV_API_KEY not configured');
-            return loadMoenv('uv_s_01', 'publishtime', keys.moenvKey);
-        }],
+        ['uv', loadUV],
     ]);
 
     try {

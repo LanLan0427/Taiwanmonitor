@@ -585,6 +585,16 @@ export class App {
       ]);
     }
 
+    if (SITE_VARIANT === 'taiwan') {
+      // The TDX proxy caches per type, so these stay within its 5 requests/minute
+      this.refreshScheduler.registerAll([
+        { name: 'taiwanData', fn: () => this.dataLoader.loadTaiwanData(), intervalMs: 5 * 60 * 1000 },
+        { name: 'traVehicles', fn: () => this.dataLoader.loadTRAVehicles(), intervalMs: 2 * 60 * 1000, condition: () => this.state.mapLayers.flights },
+        { name: 'taiwanHighway', fn: () => this.dataLoader.loadHighwayTraffic(), intervalMs: 2 * 60 * 1000 },
+        { name: 'taiwanFlights', fn: () => this.dataLoader.loadTaiwanFlights(), intervalMs: 3 * 60 * 1000 },
+      ]);
+    }
+
     // Panel-level refreshes (moved from panel constructors into scheduler for hidden-tab awareness + jitter)
     this.refreshScheduler.scheduleRefresh(
       'service-status',
